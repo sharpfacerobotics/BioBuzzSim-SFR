@@ -1,0 +1,168 @@
+package biobuzz;
+
+import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import org.codeblooded.ftcodesim.ascope.boundaries.MotionVector;
+import org.firstinspires.ftc.teamcode.robot.*;
+import org.psilynx.psikit.core.Logger;
+import org.psilynx.psikit.core.wpi.math.Pose3d;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+
+/** Read-only probes. The simulator never uses controller state to decide if a shot can happen. */
+final class Signals {
+    private static final Pose3d[] BLUE_NECTAR = PollenScene.nectar(true);
+    private static final Pose3d[] RED_NECTAR = PollenScene.nectar(false);
+    Storage storage;
+    Turret turret;
+    PollenLauncher launcher;
+    int exitsBeforeAim, exitsBeforeSpeed, exitsReadyButOff;
+    double lastExitError, lastExitSpeed;
+
+    void clear() {
+        storage = null;
+        turret = null;
+        launcher = null;
+        exitsBeforeAim = exitsBeforeSpeed = exitsReadyButOff = 0;
+        lastExitError = lastExitSpeed = Double.NaN;
+    }
+
+    // Sample the last controller decision before applying any simulated velocity drop.
+    void onExit(Rig rig) {
+        lastExitSpeed = rig.flywheel.launchSpeed();
+        if (turret != null) {
+            lastExitError = physicalError(rig);
+            if (!turret.goodTurretConfig()) exitsBeforeAim++;
+            else if (outsideTolerance(lastExitError)) exitsReadyButOff++;
+        }
+        if (launcher != null && !launcher.goodShooterConfig()) exitsBeforeSpeed++;
+    }
+
+    private double physicalError(Rig rig) {
+        return Math.IEEEremainder((turret.getActiveTargetTicks() - rig.turret.ticks) / TurretAxis.TICKS_PER_DEG, 360);
+    }
+
+    private static boolean outsideTolerance(double degrees) {
+        return Math.abs(degrees) * TurretAxis.TICKS_PER_DEG >= RobotConfig.TURRET_SHOOTING_TICK_TOLERANCE;
+    }
+
+    void observe(OpMode mode) {
+        clear();
+        // AutoBase and CompTeleOpBase keep these references private. Match by type
+        // so renaming the fields doesn't break simulation. Other OpModes may omit any of them.
+        for (Class<?> c = mode.getClass(); c != OpMode.class; c = c.getSuperclass()) {
+            for (Field field : c.getDeclaredFields()) {
+                Class<?> type = field.getType();
+                if (Modifier.isStatic(field.getModifiers()) ||
+                        (type != Storage.class && type != Turret.class && type != PollenLauncher.class)) continue;
+                try {
+                    field.setAccessible(true);
+                    if (type == Storage.class) storage = (Storage) field.get(mode);
+                    if (type == Turret.class) turret = (Turret) field.get(mode);
+                    if (type == PollenLauncher.class) launcher = (PollenLauncher) field.get(mode);
+                } catch (IllegalAccessException e) {
+                    throw new IllegalStateException("Could not read " + field, e);
+                }
+            }
+        }
+    }
+
+    void log(Rig r) {
+        PollenFlow flow = r.flow;
+        Logger.recordOutput("BioBuzz/3D/Components", Pose3d.struct, MechanismPoses.sample(r));
+        Logger.recordOutput("BioBuzz/3D/Pollen", Pose3d.struct, flow.field.scene.pollen(r));
+        Logger.recordOutput("BioBuzz/3D/BlueNectar", Pose3d.struct, BLUE_NECTAR);
+        Logger.recordOutput("BioBuzz/3D/RedNectar", Pose3d.struct, RED_NECTAR);
+        Logger.recordOutput("BioBuzz/Scenario/javaSource", System.getProperty("biobuzz.revision", "working-tree"));
+        Logger.recordOutput("BioBuzz/Scenario/beams", r.scenario.beams.name());
+        Logger.recordOutput("BioBuzz/Scenario/supply", r.scenario.supply.name());
+        out("Scenario/pickupSeconds", r.scenario.pickupSeconds);
+        out("Scenario/practiceBurst", r.scenario.feed.burst);
+        out("Scenario/feedSeconds", r.scenario.feed.seconds);
+        out("Scenario/turretDegreesPerSec", r.scenario.turretRate);
+        out("Scenario/turretMax", r.scenario.turretMax);
+        out("Scenario/turretDelayMs", r.scenario.turretDelayMs);
+        out("Scenario/turretResponseMs", r.scenario.turretResponseMs);
+        out("Scenario/turretDeadband", r.scenario.turretDeadband);
+        out("Scenario/encoderSlipDegrees", r.scenario.encoderSlipDegrees);
+        out("Scenario/slipAfterDegrees", r.scenario.slipAfterDegrees);
+        out("Scenario/driveForward", r.scenario.driveForward);
+        out("Scenario/driveStrafe", r.scenario.driveStrafe);
+        out("Scenario/driveAccel", r.scenario.driveAccel);
+        out("Scenario/driveTurn", r.scenario.driveTurn);
+        out("Scenario/driveTurnAccel", r.scenario.driveTurnAccel);
+        out("Scenario/rampDownSeconds", r.scenario.rampDownSeconds);
+        out("Scenario/rampUpSeconds", r.scenario.rampUpSeconds);
+        out("Scenario/openVolts", r.scenario.volts);
+        out("Scenario/batteryOhms", r.scenario.batteryOhms);
+        out("Scenario/rollerResponseMs", r.scenario.rollerResponseMs);
+        out("Scenario/discGrams", r.scenario.discGrams);
+        out("Scenario/compression", r.scenario.compression);
+        out("Scenario/exitAngle", r.scenario.exitAngle);
+        out("Scenario/dragPerMeter", r.scenario.dragPerMeter);
+        out("Scenario/turretStartDegrees", r.scenario.turretStart);
+        out("Scenario/spinUpSeconds", r.scenario.spinUp);
+        out("Scenario/dropRpm", r.scenario.shotDropRpm);
+        Logger.recordOutput("BioBuzz/Scenario/missingHall", r.scenario.missingHall);
+        out("Turret/degrees", r.turret.ticks / TurretAxis.TICKS_PER_DEG);
+        out("Turret/speedDegPerSec", r.turret.ticksPerSecond / TurretAxis.TICKS_PER_DEG);
+        out("Turret/appliedPower", r.turret.appliedPower);
+        out("Turret/encoderSlipDegrees", r.turret.slipDegrees);
+        out("Turret/encoderTicks", r.intake.getCurrentPosition());
+        out("Turret/power1", r.servoPower[0]);
+        out("Turret/power2", r.servoPower[1]);
+        Logger.recordOutput("BioBuzz/Turret/hall", r.turret.hall());
+        if (turret != null) {
+            out("Turret/controllerDegrees", turret.getCurrPos() / TurretAxis.TICKS_PER_DEG);
+            out("Turret/physicalErrorDegrees", physicalError(r));
+            Logger.recordOutput("BioBuzz/Turret/readyButOff", turret.goodTurretConfig() && outsideTolerance(physicalError(r)));
+            out("Trigger/lastExitErrorDegrees", lastExitError);
+            out("Trigger/exitsReadyButOff", exitsReadyButOff);
+            out("Turret/targetDegrees", turret.getActiveTargetTicks() / TurretAxis.TICKS_PER_DEG);
+            Logger.recordOutput("BioBuzz/Turret/state", turret.getTurretState().name());
+            Logger.recordOutput("BioBuzz/Turret/ready", turret.goodTurretConfig());
+        }
+        // Same FTC world transform as FTCodeSim. Pivot measured relative to wheel centers.
+        MotionVector pose = r.drive.getPosition();
+        new MotionVector(pose.x - 2.0 * Math.cos(pose.theta), pose.y - 2.0 * Math.sin(pose.theta),
+                pose.theta + Math.toRadians(r.turret.ticks / TurretAxis.TICKS_PER_DEG))
+                .log("BioBuzz/Turret/pose");
+        MotionVector speed = r.drive.getVelocity().toRobotFrame(pose.theta);
+        out("Drive/forwardInPerSec", speed.x);
+        out("Drive/strafeInPerSec", speed.y);
+        out("Drive/turnDegPerSec", Math.toDegrees(speed.theta));
+        out("Trigger/lastExitMetersPerSec", lastExitSpeed);
+        out("Flywheel/ticksPerSec", r.flywheel.getVelocity());
+        out("Flywheel/power", r.flywheel.getPower());
+        double[] v = ShooterConfig.pollenElementVelocity;
+        out("Flywheel/lutTicksPerSec", Math.hypot(v[0], v[1]));
+        if (launcher != null) Logger.recordOutput("BioBuzz/Flywheel/ready", launcher.goodShooterConfig());
+        out("Intake/power", r.intake.getPower());
+        out("Intake/rollerFraction", r.intake.rollerFraction());
+        Logger.recordOutput("BioBuzz/Intake/rampDown", r.rampDown);
+        out("Intake/rampFraction", r.ramp);
+        out("Intake/leftServo", r.left.getPosition());
+        out("Intake/rightServo", r.right.getPosition());
+        out("Trigger/ticksPerSec", r.trigger.getVelocity());
+        out("Storage/physical", flow.count);
+        if (storage != null) out("Storage/reported", storage.getAmt());
+        Logger.recordOutput("BioBuzz/Storage/queueBlocked", flow.queueBlocked());
+        Logger.recordOutput("BioBuzz/Storage/exitBlocked", flow.exitBlocked());
+        out("Storage/collected", flow.collected);
+        out("Storage/exited", flow.exited);
+        if (turret != null) out("Trigger/exitsBeforeAim", exitsBeforeAim);
+        if (launcher != null) out("Trigger/exitsBeforeSpeed", exitsBeforeSpeed);
+        out("Storage/coldFeeds", flow.coldFeeds);
+        out("Storage/ejected", flow.ejected);
+        out("Battery/estimatedAmps", r.battery.amps);
+        out("Battery/volts", r.battery.getVoltage());
+        out("Lights/position", r.lightPosition);
+        Logger.recordOutput("BioBuzz/Vision/scenario", r.scenario.vision.name());
+        Logger.recordOutput("BioBuzz/Field/remaining", flow.field.remaining.clone());
+        out("Field/contact", flow.field.contact(r.drive.getPosition(), r.rampDown));
+    }
+
+    private static void out(String key, double value) {
+        Logger.recordOutput("BioBuzz/" + key, value);
+    }
+}

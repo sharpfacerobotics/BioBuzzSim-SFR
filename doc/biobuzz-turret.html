@@ -1,0 +1,139 @@
+<div id="biobuzz-turn" style="display:grid;gap:12px;grid-template-columns:minmax(0,1fr)">
+  <div>
+    <h2>Simulated 126° chassis turn</h2>
+    <div class="text-small">Fixed field aim · 180°/s peak · 20 ms control loop</div>
+  </div>
+  <div class="viz-controls">
+    <label class="form-label">Compare current code with
+      <select class="form-select" id="bb-case">
+        <option value="higher">Only kF raised to 0.125</option>
+        <option value="lead">Velocity model + 40 ms prediction</option>
+        <option value="fit">Velocity model only</option>
+        <option value="noS">Current code with kS zeroed</option>
+        <option value="instant">Current code without delay</option>
+      </select>
+    </label>
+    <label class="form-label">Assumed inertia (kg·m²)
+      <select class="form-select" id="bb-inertia">
+        <option value="0.0084375">0.00844 · offset only</option>
+        <option value="0.015" selected>0.015</option>
+        <option value="0.025">0.025</option>
+      </select>
+    </label>
+  </div>
+  <div class="viz-controls">
+    <label class="form-label">Command delay <output class="tabular-nums" id="bb-ms">30 ms</output>
+      <input class="form-range" id="bb-delay" type="range" min="0" max="60" step="5" value="30">
+    </label>
+    <label class="form-label">Assumed servo slope <output class="tabular-nums" id="bb-slope">0.100 power/(rad/s)</output>
+      <input class="form-range" id="bb-kv" type="range" min="80" max="130" step="5" value="100">
+    </label>
+  </div>
+  <div class="viz-row text-small">
+    <span><span style="color:var(--viz-series-1)">━━</span> Current code</span>
+    <span><span style="color:var(--viz-series-2)">┅┅</span> <span id="bb-name"></span></span>
+  </div>
+  <div id="bb-error" data-visualize-await-ready></div>
+  <div id="bb-power" data-visualize-await-ready></div>
+  <div id="bb-values" aria-live="polite" class="tabular-nums text-small"></div>
+  <div class="text-small text-muted">Model assumptions · 2 N·m per unit command · 7.3% breakaway · 5% moving friction · noiseless yaw · no backlash</div>
+</div>
+<script type="module">
+import * as Plot from "https://persistent.oaistatic.com/plugins/visualize/charts/1.13.7/plot.js"
+
+function simulate({J=.015, delay=30, kv=.1, drag=.05, speed=180, mode='current', step=20, f=.1135, kp=.00006, kd=.000003, torque=2, dt=1}={}) {
+  // Clockwise chassis motion, positive relative turret motion. Fixed field bearing.
+  const rad=Math.PI/180, ticks=3749.074*145/57/(2*Math.PI)
+  const rate=ms=>speed*rad*Math.max(0,Math.min(1,(ms-200)/200,(1100-ms)/200))
+  const sat=x=>Math.max(-1,Math.min(1,x))
+  const records=[], queue=[]
+  let prevRate=0, ref=0, angle=0, vel=0, prev=0, cmd=0, applied=0
+  for(let ms=0;ms<=2100;ms+=dt){
+    const r=rate(ms), rNext=rate(ms+dt), h=dt/1000
+    if(ms%step===0){
+      const enc=Math.round(angle*ticks), e=Math.round(ref*ticks)-enc
+      const vTicks=(enc-prev)*1000/step
+      prev=enc
+      const correction=Math.abs(e)<10 ? 0 : kp*e+.073*Math.sign(e)
+      cmd=correction+f*r-kd*vTicks
+      if(mode==='noS')cmd-=Math.abs(e)<10 ? 0 : .073*Math.sign(e)
+      if(mode==='fit'||mode==='lead'){
+        const ffRate=mode==='lead'?Math.max(0,r+.040*(r-prevRate)*1000/step):r
+        prevRate=r
+        const blend=sat(ffRate/.25)
+        const hold=sat(e/20)*.073
+        cmd=kp*e+.100*ffRate+kd*(r*ticks-vTicks)+blend*.05+(1-blend)*hold
+      }
+      cmd=.99*sat(cmd/.99)
+      queue.push({at:ms+delay,cmd})
+      records.push({t:ms/1000,error:(ref-angle)/rad,power:cmd*100,velocity:vel/rad,e})
+    }
+    if(queue.length && queue[0].at<=ms)applied=queue.shift().cmd
+    // J * (relative acceleration - rate derivative) = torque from servos and friction.
+    const drive=applied-kv*vel+J*(rNext-r)/(torque*h)
+    let next=0
+    if(vel!==0 || Math.abs(drive)>.073){
+      next=vel+h*torque/J*(drive-drag*Math.sign(vel || drive))
+      if(next*vel<0)next=0
+    }
+    angle+=h*(vel+next)/2
+    ref+=h*(r+rNext)/2
+    vel=next
+  }
+  return records
+}
+
+const root=document.getElementById('biobuzz-turn')
+const get=id=>root.querySelector('#bb-'+id)
+const fields=['case','inertia','delay','kv']
+const defaults=fields.map(id=>get(id).value)
+let errPlot, powerPlot
+function restore(state){
+  fields.forEach((id,i)=>{
+    const el=get(id), value=state?.modelContent?.[id]
+    el.value=defaults[i]
+    if(typeof value!=='string')return
+    if(el.options ? Array.from(el.options).some(x=>x.value===value) :
+      Number(value)>=+el.min && Number(value)<=+el.max && Number(value)%5===0)el.value=value
+  })
+  render()
+}
+function render(){
+  const mode=get('case').value, delay=+get('delay').value
+  const kv=+get('kv').value/1000, J=+get('inertia').value
+  const current=simulate({J,delay,kv})
+  const alternate=simulate({J,kv,mode,delay:mode==='instant' ? 0 : delay,
+    f:mode==='higher' ? .125 : .1135})
+  get('ms').textContent=delay+' ms'
+  get('slope').textContent=kv.toFixed(3)+' power/(rad/s)'
+  get('name').textContent=get('case').selectedOptions[0].textContent
+  const phases=[{t:.3,label:'Start'},{t:.65,label:'Steady'},{t:1,label:'Brake'},{t:1.39,label:'Stopped'}]
+  function view(y,title,top){
+    const line=(rows,i)=>Plot.lineY(rows,{x:'t',y,stroke:Plot.designSystem.series[i],
+      strokeDasharray:i?'6,3':null,strokeWidth:2,curve:top?'linear':'step-after',tip:true})
+    return {title,height:top?230:180,marginTop:top?30:8,marginLeft:48,marginRight:18,
+      x:{domain:[0,1.7],...(top?{axis:null}:{label:'Time (s)'})},
+      y:{label:null,grid:true,zero:true,nice:true},
+      marks:[Plot.ruleX([.2,.4,.9,1.1],{strokeOpacity:.22,strokeDasharray:'3,3'}),
+        Plot.ruleY([0],{strokeOpacity:.5}),
+        ...(top?[Plot.text(phases,{x:'t',text:'label',frameAnchor:'top',dy:-12})]:[]),
+        line(current.filter(d=>d.t<=1.7),0),line(alternate.filter(d=>d.t<=1.7),1)]}
+  }
+  const error=view('error','Aim error (°) · positive means lag, negative means overshoot',true)
+  const power=view('power','Servo command (%)',false)
+  if(errPlot){errPlot.update(error);powerPlot.update(power)}
+  else{errPlot=Plot.mount(get('error'),error);powerPlot=Plot.mount(get('power'),power)}
+  const peak=rows=>Math.max(0,...rows.filter(d=>d.t>=1.1&&d.t<=1.7).map(d=>-d.error)).toFixed(2)
+  get('values').textContent='Peak overshoot in the first 0.6 s after stopping · Current '+peak(current)+'° · Comparison '+peak(alternate)+'°'
+}
+restore(window.openai?.widgetState)
+window.addEventListener('openai:set_globals',event=>{
+  const globals=event.detail?.globals
+  if(globals && 'widgetState' in globals)restore(globals.widgetState)
+})
+root.addEventListener('input',()=>{
+  render()
+  const modelContent=Object.fromEntries(fields.map(id=>[id,get(id).value]))
+  window.openai?.setWidgetState?.({modelContent,privateContent:null}).catch(()=>{})
+})
+</script>

@@ -1,0 +1,103 @@
+package biobuzz;
+
+/**
+ * Four positions inside the funnel. Keep physical truth independent of Storage.setAmt/resetAmt.
+ * Transport produces active-low pulses. Storage owns edge detection and its own real-time debounce.
+ */
+final class PollenFlow {
+    static final int CAPACITY = 4;
+    static final double PULSE = 0.055;
+    final Scenario scenario;
+    final PollenField field;
+    int count, collected, exited, ejected, coldFeeds;
+    double queuePulse, exitPulse;
+    private double pickup, feed, reverse;
+    private int nextExit;
+    private int lastSource = -1;
+
+    PollenFlow(Scenario scenario, PollenField field, int preload) {
+        this.scenario = scenario;
+        this.field = field;
+        count = preload;
+        field.scene.start(preload);
+    }
+
+    int pickupSource() { return lastSource; }
+    double pickupProgress() { return Math.max(0, Math.min(1, pickup * CAPACITY / scenario.pickupSeconds)); }
+    double feedProgress() { return Math.max(0, Math.min(1, feed / scenario.feed.delay(nextExit))); }
+    double reverseProgress() { return Math.max(0, Math.min(1, reverse * CAPACITY / scenario.pickupSeconds)); }
+
+    boolean queueBlocked() {
+        return scenario.beams == Scenario.Beams.QUEUE_STUCK ||
+                (scenario.beams != Scenario.Beams.MISSING && queuePulse > 0);
+    }
+
+    boolean exitBlocked() {
+        return scenario.beams == Scenario.Beams.EXIT_STUCK ||
+                (scenario.beams != Scenario.Beams.MISSING && exitPulse > 0);
+    }
+
+    // One small timestep, max 20 ms. Return true when a piece crosses the exit.
+    boolean step(double dt, int source, double intake, double triggerTicksPerSec, double flywheelTicksPerSec) {
+        queuePulse = Math.max(0, queuePulse - dt);
+        exitPulse = Math.max(0, exitPulse - dt);
+        if (lastSource != source) pickup = 0;
+        lastSource = source;
+
+        if (intake < -0.05) {
+            pickup = feed = 0;
+            nextExit = 0;
+            if (count > 0) {
+                reverse += -intake * dt;
+                if (reverse + 1e-9 >= scenario.pickupSeconds / CAPACITY) {
+                    reverse -= scenario.pickupSeconds / CAPACITY;
+                    count--;
+                    ejected++;
+                    if (count == 0) reverse = 0;
+                    queuePulse = PULSE;
+                }
+            }
+            return false;
+        }
+        reverse = 0;
+        if (triggerTicksPerSec < 0) {
+            feed = 0;
+            nextExit = 0;
+        }
+        if (triggerTicksPerSec > 0 && count > 0) {
+            // A pause for speed recovery must not teleport a partly fed piece back to the start.
+            pickup = 0;
+            feed += dt * Math.min(1, triggerTicksPerSec / 2380.0);
+            double delay = scenario.feed.delay(nextExit);
+            if (feed + 1e-9 >= delay) {
+                feed -= delay;
+                nextExit++;
+                count--;
+                exited++;
+                if (count == 0) {
+                    feed = 0;
+                    nextExit = 0;
+                }
+                if (flywheelTicksPerSec < 1) coldFeeds++;
+                exitPulse = PULSE;
+                return true;
+            }
+        } else if (intake > 0.05 && triggerTicksPerSec == 0 && source >= 0 && count < CAPACITY) {
+            pickup += dt * intake;
+            if (pickup + 1e-9 >= scenario.pickupSeconds / CAPACITY) {
+                pickup -= scenario.pickupSeconds / CAPACITY;
+                field.take(source);
+                // A new load starts a fresh burst, even if a prior burst was interrupted.
+                feed = 0;
+                nextExit = 0;
+                count++;
+                collected++;
+                if (count == CAPACITY || (source < field.remaining.length && field.remaining[source] == 0)) pickup = 0;
+                queuePulse = PULSE;
+            }
+        } else {
+            pickup = 0;
+        }
+        return false;
+    }
+}

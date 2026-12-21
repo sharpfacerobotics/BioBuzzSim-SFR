@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+<meta http-equiv="x-ua-compatible" content="IE=edge"/>
+<title>Test results - Class org.firstinspires.ftc.teamcode.tests.SimTest</title>
+<link href="../css/base-style.css" rel="stylesheet" type="text/css"/>
+<link href="../css/style.css" rel="stylesheet" type="text/css"/>
+<script src="../js/report.js" type="text/javascript"></script>
+</head>
+<body>
+<div id="content">
+<h1>Class org.firstinspires.ftc.teamcode.tests.SimTest</h1>
+<div class="breadcrumbs">
+<a href="../index.html">all</a> &gt; 
+<a href="../packages/org.firstinspires.ftc.teamcode.tests.html">org.firstinspires.ftc.teamcode.tests</a> &gt; SimTest</div>
+<div id="summary">
+<table>
+<tr>
+<td>
+<div class="summaryGroup">
+<table>
+<tr>
+<td>
+<div class="infoBox" id="tests">
+<div class="counter">1</div>
+<p>tests</p>
+</div>
+</td>
+<td>
+<div class="infoBox" id="failures">
+<div class="counter">1</div>
+<p>failures</p>
+</div>
+</td>
+<td>
+<div class="infoBox" id="ignored">
+<div class="counter">0</div>
+<p>ignored</p>
+</div>
+</td>
+<td>
+<div class="infoBox" id="duration">
+<div class="counter">37.692s</div>
+<p>duration</p>
+</div>
+</td>
+</tr>
+</table>
+</div>
+</td>
+<td>
+<div class="infoBox failures" id="successRate">
+<div class="percent">0%</div>
+<p>successful</p>
+</div>
+</td>
+</tr>
+</table>
+</div>
+<div class="tab-container">
+<ul class="tabLinks">
+<li>
+<a href="#">Failed tests</a>
+</li>
+<li>
+<a href="#">Tests</a>
+</li>
+<li>
+<a href="#">Standard output</a>
+</li>
+<li>
+<a href="#">Standard error</a>
+</li>
+</ul>
+<div class="tab">
+<h2>Failed tests</h2>
+<div class="test">
+<a name="test"></a>
+<h3 class="failures">test</h3>
+<span class="code">
+<pre id="test-message-test">java.lang.NullPointerException: Cannot invoke &quot;org.firstinspires.ftc.robotcore.internal.opmode.OpModeServices.requestOpModeStop(com.qualcomm.robotcore.eventloop.opmode.OpMode)&quot; because &quot;this.internalOpModeServices&quot; is null
+	at com.qualcomm.robotcore.eventloop.opmode.OpModeInternal.requestOpModeStop(OpModeInternal.java:125)
+	at org.firstinspires.ftc.teamcode.auto.AutoBase.lambda$end$3(AutoBase.java:317)
+	at com.pedropathing.ivy.CommandBuilder.end(CommandBuilder.java:112)
+	at com.pedropathing.ivy.groups.Sequential.lambda$new$1(Sequential.java:50)
+	at com.pedropathing.ivy.CommandBuilder.execute(CommandBuilder.java:107)
+	at com.pedropathing.ivy.groups.Race.lambda$new$2(Race.java:50)
+	at com.pedropathing.ivy.CommandBuilder.execute(CommandBuilder.java:107)
+	at com.pedropathing.ivy.groups.Sequential.lambda$new$1(Sequential.java:59)
+	at com.pedropathing.ivy.CommandBuilder.execute(CommandBuilder.java:107)
+	at com.pedropathing.ivy.Scheduler.execute(Scheduler.java:131)
+	at org.firstinspires.ftc.teamcode.auto.AutoBase.loop(AutoBase.java:389)
+	at org.codeblooded.ftcodesim.simulator.OpModeLifecycle.wrap(OpModeLifecycle.java:77)
+	at org.codeblooded.ftcodesim.simulator.OpModeLifecycle.runOpMode(OpModeLifecycle.java:51)
+	at org.codeblooded.ftcodesim.simulator.FTCodeSim.run(FTCodeSim.java:90)
+	at org.firstinspires.ftc.teamcode.tests.SimTest.test(SimTest.java:111)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(Unknown Source)
+	at java.base/java.lang.reflect.Method.invoke(Unknown Source)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+	at org.gradle.api.internal.tasks.testing.junit.JUnitTestClassExecutor.runTestClass(JUnitTestClassExecutor.java:122)
+	at org.gradle.api.internal.tasks.testing.junit.JUnitTestClassExecutor.execute(JUnitTestClassExecutor.java:68)
+	at org.gradle.api.internal.tasks.testing.junit.JUnitTestClassExecutor.execute(JUnitTestClassExecutor.java:43)
+	at org.gradle.api.internal.tasks.testing.junit.AbstractJUnitTestClassProcessor.processTestClass(AbstractJUnitTestClassProcessor.java:61)
+	at org.gradle.api.internal.tasks.testing.SuiteTestClassProcessor.processTestClass(SuiteTestClassProcessor.java:54)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(Unknown Source)
+	at java.base/java.lang.reflect.Method.invoke(Unknown Source)
+	at org.gradle.internal.dispatch.ReflectionDispatch.dispatch(ReflectionDispatch.java:36)
+	at org.gradle.internal.dispatch.ReflectionDispatch.dispatch(ReflectionDispatch.java:24)
+	at org.gradle.internal.dispatch.ContextClassLoaderDispatch.dispatch(ContextClassLoaderDispatch.java:33)
+	at org.gradle.internal.dispatch.ProxyDispatchAdapter$DispatchingInvocationHandler.invoke(ProxyDispatchAdapter.java:92)
+	at jdk.proxy1/jdk.proxy1.$Proxy4.processTestClass(Unknown Source)
+	at org.gradle.api.internal.tasks.testing.worker.TestWorker$2.run(TestWorker.java:177)
+	at org.gradle.api.internal.tasks.testing.worker.TestWorker.executeAndMaintainThreadName(TestWorker.java:126)
+	at org.gradle.api.internal.tasks.testing.worker.TestWorker.execute(TestWorker.java:103)
+	at org.gradle.api.internal.tasks.testing.worker.TestWorker.execute(TestWorker.java:63)
+	at org.gradle.process.internal.worker.child.ActionExecutionWorker.execute(ActionExecutionWorker.java:56)
+	at org.gradle.process.internal.worker.child.SystemApplicationClassLoaderWorker.call(SystemApplicationClassLoaderWorker.java:122)
+	at org.gradle.process.internal.worker.child.SystemApplicationClassLoaderWorker.call(SystemApplicationClassLoaderWorker.java:72)
+	at worker.org.gradle.process.internal.worker.GradleWorkerMain.run(GradleWorkerMain.java:69)
+	at worker.org.gradle.process.internal.worker.GradleWorkerMain.main(GradleWorkerMain.java:74)
+</pre>
+<button class="clipboard-copy-btn" aria-label="Copy to clipboard" data-copy-element-id="test-message-test">Copy</button>
+</span>
+</div>
+</div>
+<div class="tab">
+<h2>Tests</h2>
+<table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Duration</th>
+<th>Result</th>
+</tr>
+</thead>
+<tr>
+<td class="failures">test</td>
+<td class="failures">37.692s</td>
+<td class="failures">failed</td>
+</tr>
+</table>
+</div>
+<div class="tab">
+<h2>Standard output</h2>
+<span class="code">
+<pre id="class-stdout">[FTCodeSim] Registering voltageSensor as SimVoltageSensor
+[FTCodeSim] Registering SimulatedMecanum
+[FTCodeSim] Registering front_left_motor as SimDrivetrainMotor
+[FTCodeSim] Registering front_right_motor as SimDrivetrainMotor
+[FTCodeSim] Registering back_left_motor as SimDrivetrainMotor
+[FTCodeSim] Registering back_right_motor as SimDrivetrainMotor
+[FTCodeSim] Registering pinpoint as SimPinpoint
+[FTCodeSim] Registering limelight as Limelight3A
+[FTCodeSim] Registering turret_servo_1 as CRServo$MockitoMock$7Fd8CMmF
+[FTCodeSim] Registering turret_servo_2 as CRServo$MockitoMock$7Fd8CMmF
+[FTCodeSim] Registering turret_hall as SimTouchSensor
+[FTCodeSim] Registering light as ServoImplEx
+[FTCodeSim] Registering mouth_beam as DigitalChannel$MockitoMock$GBa3Q2h1
+[FTCodeSim] Registering queue_beam as DigitalChannel$MockitoMock$GBa3Q2h1
+[FTCodeSim] Registering exit_beam as DigitalChannel$MockitoMock$GBa3Q2h1
+[DriverStation] Connecting to Fake Driver Station on port 8080
+[DriverStation CLI] Gamepad thread started
+[DriverStation CLI] Exception in thread &quot;Thread-0&quot; java.lang.UnsatisfiedLinkError: 'boolean com.studiohartman.jamepad.ControllerManager.nativeInitSDLGamepad()'
+[DriverStation CLI] 	at com.studiohartman.jamepad.ControllerManager.nativeInitSDLGamepad(Native Method)
+[DriverStation CLI] 	at com.studiohartman.jamepad.ControllerManager.initSDLGamepad(ControllerManager.java:80)
+[DriverStation CLI] 	at org.codeblooded.driverstation.DriverStationWindow.lambda$pollGamepad$11(DriverStationWindow.java:457)
+[DriverStation CLI] 	at java.base/java.lang.Thread.run(Unknown Source)
+[DriverStation] Fake Driver Station connected on port 8080
+[DriverStation CLI] RECEIVED OPMODES: , TurretDriveTuning, DriveTest, Strafe Left Blue, Full Auto Red, SIMPLETEST, Parallel Auto Outside Red, FlywheelInterpLUTTuner, IntakeTest, Comp TeleOp Red, Comp TeleOp Blue, Parallel Auto Inside Red, StorageTuner, IntakeTriggerTest, BeamBreakTest, TurretLimitsTuning, LightsTest, RobotTestTeleOp, Opposite Shoot Blue, Parallel Auto Inside Blue, ServoTest, TurretTesting, TurretPDFTuning, PUREflywheelTuner, Opposite Shoot Red, Strafe Left Red, Parallel Auto Outside Blue, Hive Vision Test, SimpleDriveTest, VoltageCompensationTuner, FlywheelPFTuningPanels, PedroPoseTuner, ShooterTest, SimpleShooterTest, Full Auto Blue
+adding 3d field
+Adding source: RealOutputs/Mecanum/position ftc coords (m)
+[DriverStation CLI] Running OpMode Parallel Auto Inside Blue
+[DriverStation CLI] Transitioning to INITIALIZING
+RECEIVED OPMODE ParallelAutoInsideBlue
+[PsiKit] II: RLOG server started on port 5800
+[PsiKit] II: RLOG writer started
+[FTCodeSim] Registering launch_motor_pollen as SimMotor
+[FTCodeSim] Registering intake_motor as SimMotor
+[FTCodeSim] Registering trigger_motor as SimMotor
+[FTCodeSim] Registering pollen_gate_servo as SimServo
+[FTCodeSim] Registering flower_intake_left as SimServo
+[FTCodeSim] Registering flower_intake_right as SimServo
+[PsiKit] II: Connected to RLOG client - 127.0.0.1
+[DriverStation CLI] Transitioning to RUNNING
+RECEIVED COMMAND: Start
+[DriverStation] Driver Station shutdown.
+[DriverStation] Error updating Fake DSjava.net.SocketException: Socket closed
+[DriverStation] Driver Station shutdown.
+</pre>
+<button class="clipboard-copy-btn" aria-label="Copy to clipboard" data-copy-element-id="class-stdout">Copy</button>
+</span>
+</div>
+<div class="tab">
+<h2>Standard error</h2>
+<span class="code">
+<pre id="class-stderr">Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (/Users/orangeza/.gradle/caches/modules-2/files-2.1/net.bytebuddy/byte-buddy-agent/1.18.17/16c2b8827ef3d3bd0009885203ab81498b04b0a8/byte-buddy-agent-1.18.17.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+Failed to start AdvantageScope: Cannot run program &quot;/Users/orangeza/Applications/AdvantageScope.app/Contents/MacOS/AdvantageScope&quot;: Exec failed, error: 2 (No such file or directory) 
+SLF4J: Class path contains multiple SLF4J bindings.
+SLF4J: Found binding in [jar:file:/Users/orangeza/.gradle/caches/9.1.0/transforms/9082e891702cd39ea89f8690fd88853b/transformed/RobotCore-12.0.0-runtime.jar!/org/slf4j/impl/StaticLoggerBinder.class]
+SLF4J: Found binding in [jar:file:/Users/orangeza/.gradle/caches/9.1.0/transforms/eaebef3b76c7a936b6670ece7b5222a6/transformed/RobotCore-12.0.0/jars/libs/slf4j-handroid-1.7.27.jar!/org/slf4j/impl/StaticLoggerBinder.class]
+SLF4J: See http://www.slf4j.org/codes.html#multiple_bindings for an explanation.
+SLF4J: Actual binding is of type [org.slf4j.impl.AndroidLoggerFactory]
+[FTCodeSim] WARNING: Device &quot;launch_motor_pollen&quot; was not registered. Using default SimMotor
+[FTCodeSim] WARNING: Device &quot;intake_motor&quot; was not registered. Using default SimMotor
+[FTCodeSim] WARNING: Device &quot;trigger_motor&quot; was not registered. Using default SimMotor
+[FTCodeSim] WARNING: Device &quot;pollen_gate_servo&quot; was not registered. Using default SimServo
+[FTCodeSim] WARNING: Device &quot;flower_intake_left&quot; was not registered. Using default SimServo
+[FTCodeSim] WARNING: Device &quot;flower_intake_right&quot; was not registered. Using default SimServo
+[FTCodeSim] SimMotor: setVelocity() is unsupported.
+</pre>
+<button class="clipboard-copy-btn" aria-label="Copy to clipboard" data-copy-element-id="class-stderr">Copy</button>
+</span>
+</div>
+</div>
+<div id="footer">
+<p>
+<div>
+<label class="hidden" id="label-for-line-wrapping-toggle" for="line-wrapping-toggle">Wrap lines
+<input id="line-wrapping-toggle" type="checkbox" autocomplete="off"/>
+</label>
+</div>Generated by 
+<a href="https://www.gradle.org">Gradle 9.1.0</a> at Dec 19, 2026, 7:00:32 AM</p>
+</div>
+</div>
+</body>
+</html>

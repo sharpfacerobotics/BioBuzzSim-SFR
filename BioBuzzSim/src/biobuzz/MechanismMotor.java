@@ -1,0 +1,108 @@
+package biobuzz;
+
+import org.codeblooded.ftcodesim.hardware.devices.SimMotor;
+import org.codeblooded.ftcodesim.hardware.devices.SimVoltageSensor;
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+
+/** SDK logical units. Velocity control is limited by the shared battery's available voltage. */
+class MechanismMotor extends SimMotor {
+    static final double FLYWHEEL_TPR = 28;
+    static final double GEARED_TPR = 145.1;
+    private final double tpr, ratedTicksPerSec, responseSeconds;
+    private final SimVoltageSensor supply;
+    private double position;
+    double speed;
+    private double velocityCommand = Double.NaN;
+
+    MechanismMotor(double rpm, double tpr, SimVoltageSensor battery, double responseSeconds) {
+        super(rpm, tpr, battery);
+        supply = battery;
+        this.tpr = tpr;
+        this.responseSeconds = responseSeconds;
+        ratedTicksPerSec = rpm * tpr / 60;
+    }
+
+    private double available() { return ratedTicksPerSec * supply.getVoltage() / 12; }
+
+    @Override public void setPower(double power) {
+        velocityCommand = Double.NaN;
+        super.setPower(power);
+    }
+
+    @Override public void setVelocity(double ticksPerSecond) {
+        velocityCommand = ticksPerSecond;
+        super.setPower(ticksPerSecond / available());
+    }
+
+    @Override public void setVelocity(double speed, AngleUnit unit) {
+        setVelocity(speed * tpr / (unit == AngleUnit.DEGREES ? 360 : 2 * Math.PI));
+    }
+
+    @Override public double getVelocity(AngleUnit unit) {
+        return getVelocity() / tpr * (unit == AngleUnit.DEGREES ? 360 : 2 * Math.PI);
+    }
+
+    @Override public double getVelocity() { return speed; }
+    @Override public int getCurrentPosition() { return (int) Math.round(position); }
+
+    // The intake SDK port reports the turret encoder. Transport uses actual roller speed.
+    double shaftRadians() { return 2 * Math.PI * (position % tpr) / tpr; }
+    double rollerFraction() { return Math.max(-1, Math.min(1, speed / ratedTicksPerSec)); }
+    double amps() { return Battery.motorAmps(getPower(), speed / available()); }
+
+    @Override public void update(double dt) {
+        if (!(dt > 0) || !Double.isFinite(dt)) return;
+        boolean regulated = Double.isFinite(velocityCommand);
+        double max = available();
+        if (regulated) super.setPower(velocityCommand / max);
+        double target = targetSpeed(getPower() * max, regulated);
+        double change = (target - speed) * (responseSeconds == 0 ? 1 : -Math.expm1(-dt / responseSeconds));
+        position += target * dt - change * responseSeconds;
+        speed += change;
+        if (target == 0 && Math.abs(speed) < 1) speed = 0;
+    }
+
+    double targetSpeed(double command, boolean regulated) { return command; }
+
+    @Override public void reset() {
+        super.reset();
+        position = speed = 0;
+        velocityCommand = Double.NaN;
+    }
+
+    static final class Flywheel extends MechanismMotor {
+        private static final double REFERENCE_INERTIA = inertia(1500);
+        private final Scenario scenario;
+        final double inertia;
+
+        // Six steel discs treated as solid cylinders, plus an estimated wheel and rotor.
+        private static double inertia(double grams) { return .5 * (grams / 1000) * .030 * .030 + .000070; }
+
+        Flywheel(Scenario s, SimVoltageSensor battery) {
+            // tau = spinUp / -ln(1 - 1400 / (2800 - 252)) at 12 V for the reference stack.
+            super(6000, FLYWHEEL_TPR, battery, s.spinUp / -Math.log1p(-1400.0 / 2548)
+                    * inertia(s.discGrams) / REFERENCE_INERTIA);
+            scenario = s;
+            inertia = inertia(s.discGrams);
+        }
+
+        @Override double targetSpeed(double command, boolean regulated) {
+            return regulated ? command : Math.copySign(Math.max(0, Math.abs(command) - 252), command);
+        }
+
+        // 72 mm Rhino at 1:1. Effective transfer calibrated approximately to the practice arc.
+        double launchSpeed() {
+            return Math.max(0, speed) * 2 * Math.PI * .036 / FLYWHEEL_TPR * .46 * scenario.compression;
+        }
+
+        void feed() {
+            if (speed <= 0) return;
+            // Calibrate wheel energy loss at 3000 rpm. Both transferred energy and kinetic
+            // energy scale with speed squared. More inertia reduces the fractional drop.
+            double drop = Math.min(1, scenario.shotDropRpm / 3000);
+            double fraction = drop * (2 - drop) * scenario.compression * scenario.compression
+                    * REFERENCE_INERTIA / inertia;
+            speed *= Math.sqrt(Math.max(0, 1 - fraction));
+        }
+    }
+}

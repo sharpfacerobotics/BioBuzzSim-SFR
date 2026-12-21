@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+if [ -x "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java" ]; then
+    export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+fi
+case "${1:-test}" in
+    test) suite='biobuzz.*Test' ;;
+    tune) suite=biobuzz.TurretBench ;;
+    live) suite=biobuzz.Live ;;
+    auto) suite=biobuzz.Replay ;;
+    *) echo "Usage: BioBuzzSim/run [test|tune|live|auto] [--auto-only|--full|--committed] [Gradle options]" >&2; exit 2 ;;
+esac
+if [ "$#" -gt 0 ]; then shift; fi
+scope=competition
+if [ "$suite" = biobuzz.Replay ] || [ "$suite" = biobuzz.TurretBench ]; then scope=auto-only; fi
+case "${1:-}" in
+    --auto-only|--full|--committed) scope=${1#--}; shift ;;
+esac
+if [ "$suite" != 'biobuzz.*Test' ]; then set -- -PsimStreams=true "$@"; fi
+if [ "$scope" = competition ]; then
+    echo "Using current competition sources. Excludes test and tuner OpModes."
+    set -- "-PsimCompetition=true" "$@"
+elif [ "$scope" = auto-only ]; then
+    echo "Using current autonomous, robot and Pedro sources."
+    set -- "-PsimAutoOnly=true" "$@"
+elif [ "$scope" = committed ]; then
+    commit=$(git rev-parse HEAD)
+    dest="BioBuzzSim/build/competition/$commit"
+    if [ ! -f "$dest/.ready" ]; then
+        mkdir -p "$dest"
+        git archive --output="$dest.tar" "$commit:TeamCode/src/main/java/org/firstinspires/ftc/teamcode" \
+            auto teleop robot pedro/Constants.java
+        tar -xf "$dest.tar" -C "$dest"
+        touch "$dest/.ready"
+    fi
+    echo "SIMULATION ONLY. Using competition Java from $commit (ignores uncommitted robot edits)."
+    set -- "-PsimSnapshot=$commit" "$@"
+fi
+exec ./gradlew --console=plain --project-cache-dir BioBuzzSim/build/project-cache \
+    -I BioBuzzSim/sim.init.gradle :TeamCode:testDebugUnitTest --tests "$suite" "$@"

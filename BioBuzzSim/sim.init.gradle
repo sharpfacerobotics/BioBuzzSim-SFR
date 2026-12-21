@@ -1,0 +1,34 @@
+// Applied by BioBuzzSim/run and the BioBuzz IDE configurations only.
+gradle.beforeProject { p ->
+    def sim = new File(p.rootDir, 'BioBuzzSim')
+    def variant = p.hasProperty('simSnapshot') ? 'committed' :
+        p.hasProperty('simAutoOnly') ? 'auto' : p.hasProperty('simCompetition') ? 'robot' : 'all'
+    p.layout.buildDirectory.set(new File(sim, "build/${variant}/${p.name}"))
+    if (p.path == ':TeamCode') {
+        p.pluginManager.withPlugin('com.android.application') {
+            p.android.sourceSets.test.java.setSrcDirs([new File(sim, 'src')])
+            if (p.hasProperty('simSnapshot')) {
+                p.android.sourceSets.main.java.setSrcDirs([new File(sim, "build/competition/${p.simSnapshot}")])
+            } else if (variant in ['auto', 'robot']) {
+                p.tasks.withType(JavaCompile).configureEach {
+                    if (name == 'compileDebugJavaWithJavac') {
+                        exclude '**/teamcode/tests/**', '**/teamcode/tuners/**'
+                        if (variant == 'auto') exclude '**/teamcode/teleop/**'
+                    }
+                }
+            }
+            p.tasks.withType(Test).configureEach {
+                workingDir sim
+                outputs.upToDateWhen { false }
+                testLogging {
+                    events 'passed', 'failed'
+                    exceptionFormat 'full'
+                    showStandardStreams = p.hasProperty('simStreams')
+                }
+                systemProperties System.properties.findAll { k, v -> k.startsWith('biobuzz.') }
+                systemProperty 'biobuzz.autoOnly', p.hasProperty('simAutoOnly')
+                systemProperty 'biobuzz.revision', p.findProperty('simSnapshot') ?: 'working-tree'
+            }
+        }
+    }
+}

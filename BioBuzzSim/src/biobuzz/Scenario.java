@@ -1,0 +1,124 @@
+package biobuzz;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Locale;
+import java.util.Properties;
+
+/** Immutable per-launch inputs. Test fixtures can use isolated defaults without reading local tuning. */
+final class Scenario {
+    enum Supply { FIELD, BENCH, EMPTY }
+    enum Vision { PARK, GARDEN, MISSING }
+    enum Beams { PLANNED, MISSING, QUEUE_STUCK, EXIT_STUCK }
+
+    final Supply supply;
+    final Vision vision;
+    final Beams beams;
+    final int preload;
+    final double pickupSeconds, volts, batteryOhms, spinUp, shotDropRpm, discGrams, compression;
+    final double exitAngle, dragPerMeter, rollerResponseMs;
+    final double turretStart, turretRate, turretMax, turretDelayMs, turretResponseMs, turretDeadband;
+    final double encoderSlipDegrees, slipAfterDegrees;
+    final double driveForward, driveStrafe, driveAccel, driveTurn, driveTurnAccel;
+    final double rampDownSeconds, rampUpSeconds;
+    final FeedTiming feed;
+    final boolean missingHall;
+
+    static Scenario load() throws IOException {
+        Scenario s = load(Paths.get("tuning.properties"), System.getProperties());
+        System.out.printf(Locale.ROOT, "BioBuzz Level 2 (tuning.properties)  turret %.0f gain / %.0f deg/s cap, "
+                        + "delay %.0f ms, response %.0f ms, slip %+.1f deg, drive %.0f/%.0f in/s, "
+                        + "ramp down/up %.2f/%.2f s, battery %.2f V / %.3f ohm%n",
+                s.turretRate, s.turretMax, s.turretDelayMs, s.turretResponseMs, s.encoderSlipDegrees,
+                s.driveForward, s.driveStrafe, s.rampDownSeconds, s.rampUpSeconds, s.volts, s.batteryOhms);
+        return s;
+    }
+
+    static Scenario load(Path path, Properties overrides) throws IOException {
+        Properties file = new Properties();
+        try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            file.load(reader);
+        }
+        if (overrides.containsKey("biobuzz.feedSeconds")) file.remove("burst");
+        if (overrides.containsKey("biobuzz.burst")) file.remove("feedSeconds");
+        Scenario scenario = new Scenario(new Inputs(file, overrides));
+        if (!file.isEmpty()) throw new IllegalArgumentException("Unknown settings in " + path + " " + file.keySet());
+        return scenario;
+    }
+
+    Scenario(Properties p) { this(new Inputs(new Properties(), p)); }
+
+    private Scenario(Inputs p) {
+        supply = Supply.valueOf(p.value("supply", "FIELD"));
+        vision = Vision.valueOf(p.value("vision", "PARK"));
+        beams = Beams.valueOf(p.value("beams", "PLANNED"));
+        preload = Integer.parseInt(p.value("preload", "-1"));
+        if (preload < -1 || preload > 4) throw new IllegalArgumentException("preload must be 0..4 or -1 (automatic)");
+        pickupSeconds = p.number("pickupSeconds", 1.5, 0.8, 60);
+        boolean uniform = p.has("feedSeconds");
+        int burst = Integer.parseInt(p.value("burst", uniform ? "0" : "3"));
+        if (burst != 0 && uniform) throw new IllegalArgumentException("Choose burst or feedSeconds");
+        feed = new FeedTiming(burst, p.number("feedSeconds", 0.7, 0.4, 60));
+        boolean fixed = p.has("volts");
+        volts = p.number("volts", p.number("openVolts", 12.8, 8, 14), 8, 14);
+        double resistance = p.number("batteryOhms", .065, 0, .25);
+        batteryOhms = fixed ? 0 : resistance;
+        turretStart = p.number("turretStart", 0, -360, 360);
+        turretRate = p.number("turretRate", 860, 1, 2000);
+        turretMax = p.number("turretMax", 310, 1, 2000);
+        turretDelayMs = p.number("turretDelayMs", 35, 0, 500);
+        turretResponseMs = p.number("turretResponseMs", 90, 0, 1000);
+        turretDeadband = p.number("turretDeadband", .018, 0, .5);
+        encoderSlipDegrees = p.number("encoderSlipDegrees", 0, -180, 180);
+        slipAfterDegrees = p.number("slipAfterDegrees", 180, 0, 10000);
+        driveForward = p.number("driveForward", 80, 1, 200);
+        driveStrafe = p.number("driveStrafe", 61, 1, 200);
+        driveAccel = p.number("driveAccel", 260, 1, 1000);
+        driveTurn = p.number("driveTurn", 330, 1, 1200);
+        driveTurnAccel = p.number("driveTurnAccel", 750, 1, 5000);
+        rampDownSeconds = p.number("rampDownSeconds", 1.05, .05, 10);
+        rampUpSeconds = p.number("rampUpSeconds", .95, .05, 10);
+        rollerResponseMs = p.number("rollerResponseMs", 35, 0, 500);
+        spinUp = p.number("spinUp", 2, .01, 30);
+        shotDropRpm = p.number("shotDropRpm", 40, 0, 6000);
+        discGrams = p.number("discGrams", 1500, 0, 5000);
+        compression = p.number("compression", 1, .5, 1.5);
+        exitAngle = p.number("exitAngle", 76, 0, 90);
+        dragPerMeter = p.number("dragPerMeter", .035, 0, 1);
+        String hall = p.value("missingHall", "false");
+        if (!hall.equals("TRUE") && !hall.equals("FALSE")) throw new IllegalArgumentException("missingHall must be true or false");
+        missingHall = Boolean.parseBoolean(hall);
+    }
+
+    /** Consume recognized file keys even when a command-line value overrides them. */
+    private static final class Inputs {
+        final Properties file, overrides;
+
+        Inputs(Properties file, Properties overrides) {
+            this.file = file;
+            this.overrides = overrides;
+        }
+
+        boolean has(String key) { return overrides.containsKey("biobuzz." + key) || file.containsKey(key); }
+
+        String value(String key, String fallback) {
+            String local = (String) file.remove(key);
+            return overrides.getProperty("biobuzz." + key, local == null ? fallback : local).trim().toUpperCase(Locale.ROOT);
+        }
+
+        double number(String key, double fallback, double min, double max) {
+            String raw = value(key, Double.toString(fallback));
+            try {
+                double v = Double.parseDouble(raw);
+                if (v >= min && v <= max) return v;
+            } catch (NumberFormatException ignored) {
+                // Include the offending setting in the diagnostic.
+            }
+            throw new IllegalArgumentException(key + " must be in [" + min + ", " + max + "], got " + raw);
+        }
+    }
+}

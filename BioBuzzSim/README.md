@@ -1,0 +1,180 @@
+# BioBuzzSim · Team 30450
+
+Level 2 runs the team's competition Java on FTCodeSim 0.3.1-beta. The robot sees FTC motor, servo, voltage, Limelight and sensor interfaces. Mechanism state advances from motor and servo commands. The robot's own controllers decide when to aim, collect, fire and stop.
+
+## Run from Android Studio
+
+Use the green Run button with one of the two shared Gradle configurations in `.run/`. Run one at a time because they share RLOG port 5800.
+
+- **BioBuzz Sim** opens Jacob's Driver Station. Select an Auto or TeleOp, press **INIT**, then use **File → Connect to Simulator → RLOG** in AdvantageScope. Press **START** in the Driver Station when ready. Use this configuration for choosing routines and controlling the start time.
+- **BioBuzz Auto** starts ParallelAutoInsideBlue immediately after compilation, streams live and saves a replay. Connect to Simulator via RLOG before launching to catch the beginning. To choose a different class, append e.g. `-Dbiobuzz.auto=ParallelAutoInsideRed` in its Gradle arguments.
+
+Both load [tuning.properties](tuning.properties) once at launch. Save the file, stop the running configuration and run it again. Starting a new OpMode in an already open Driver Station keeps the old settings. Jacob's original `SimTest.test` remains independent. If the configurations are missing, reopen the project.
+
+## Tune Level 2
+
+Edit **[BioBuzzSim/tuning.properties](tuning.properties)**. Keep one value per line. The run console prints the applied settings. A Gradle argument such as `-Dbiobuzz.turretRate=760` takes precedence for that launch. Remove old overrides from your run arguments if a file edit seems to do nothing. The existing AdvantageScope layout and robot asset work as they are.
+
+| What you see | First change to try |
+|---|---|
+| Turret tracks too quickly | Reduce `turretRate` from 860 to 760. This scales partial-power motion. For fast unwinds lower the separate `turretMax` cap from 310 to 280 degrees/s. |
+| Turret stops too cleanly | Raise `turretResponseMs` from 90 to 115 for more coasting. Raise `turretDelayMs` from 35 to 50 for later corrections. Test each independently. |
+| Turret holds the wrong angle | Set `encoderSlipDegrees=10` and `slipAfterDegrees=45` for a repeatable sensor fault. Restore `encoderSlipDegrees=0` afterwards. |
+| Drive is slow | Increase `driveAccel` for short runs, `driveForward` or `driveStrafe` for long ones. Check `Battery/volts` for load effects. |
+| Chassis turns slowly | Increase `driveTurn` for sustained rotation or `driveTurnAccel` for the initial turn. |
+| Ramp moves too quickly | Increase `rampDownSeconds` or `rampUpSeconds`. A simulated flower becomes available only when fully down. |
+| Shots fall short | Check actual flywheel speed first. Raise `compression` slightly for more transfer. Compare `Trigger/lastExitMetersPerSec` and the RPM dip. |
+
+### Check turret behavior in three seconds of simulation
+
+Run from the repository root. These commands use the current competition turret controller with simulated inputs and print the results in the terminal. They leave the settings file alone.
+
+```sh
+./BioBuzzSim/run tune
+./BioBuzzSim/run tune -Dbiobuzz.encoderSlipDegrees=10 -Dbiobuzz.slipAfterDegrees=45
+```
+
+The bench starts on the Hall switch, holds a 90° target for two seconds, then sweeps the target toward 150° at 60°/s for one second. Compare **controller ready** with the first time the physical shaft gets within 1°. The hold range covers the final half second at 90°. Positive lag means the shaft trails the moving target. Timing varies a little with the FTC clock. For the full path, use BioBuzz Auto or BioBuzz Sim.
+
+The fault adds an offset to the encoder after the chosen **total distance turned**, counting both directions. It leaves the Hall sensor, 3D model and release direction tied to the physical shaft. It is an experiment for a possible failure mode. A wrong controller target or robot pose can also produce a miss even when tracking error is zero. See [calibration notes](CALIBRATION.md).
+
+## See the animation in AdvantageScope
+
+The new **SFR BioBuzz Sim** asset lives alongside the existing models on this Mac. The launcher leaves the saved UI alone. No CAD reimport is needed.
+
+1. If AdvantageScope was open during installation, reopen it if the new model is missing.
+2. Use **File → Import Layout…** and choose [BioBuzz.json](AdvantageScope/BioBuzz.json). This optional preset copies the original tabs and camera view and changes the sources on the 3D Field tab. Importing a layout reopens the windows. Export your current layout first if you have made changes since this snapshot. [Original.json](AdvantageScope/Original.json) restores the saved snapshot.
+3. Use **File → Open Log(s)…** and select a new replay from `BioBuzzSim/sim-logs/`. Earlier Level 1 logs lack the 3D signals. Open **3D Field** and play. Find each launch at the rising steps of `BioBuzz/Storage/exited`.
+4. The same sources work for live RLOG on localhost port 5800 once an OpMode is initialized.
+
+For manual setup on the 2026–2027 FTC field, use these sources in order. Keep the coordinate system on Automatic. Drag Components onto the robot as a child. Add the three game-piece sources separately at the top level. A game-piece source hides the field's default staged pieces, so all three are needed to see the full setup.
+
+| Signal under RealOutputs | 3D Field type | Selection |
+|---|---|---|
+| Mecanum/position ftc coords (m) | Robot | SFR BioBuzz Sim |
+| BioBuzz/3D/Components | Component | Child of the robot above |
+| BioBuzz/3D/Pollen | Game Piece | Pollen |
+| BioBuzz/3D/BlueNectar | Game Piece | Nectar (Blue) |
+| BioBuzz/3D/RedNectar | Game Piece | Nectar (Red) |
+
+The component array drives turret yaw, the linked flower ramp, the flywheel, the intake shaft and five trigger rollers. The robot-relative positions are in metres. Game pieces use field coordinates. Use slow playback for quick feeds. High-speed rollers may appear to reverse or freeze between display frames.
+
+## Run from the repository root
+
+```sh
+./BioBuzzSim/run test
+./BioBuzzSim/run tune
+./BioBuzzSim/run auto
+./BioBuzzSim/run live
+```
+
+- **test** runs the JVM checks, including actual Storage, Turret, HiveVision, PollenLauncher, Trigger, Auto and TeleOp code. The storage check takes real time because the FTC timers use the system clock.
+- **tune** measures 90° response and moving-target lag with the current tuning file and prints a short summary.
+- **auto** runs ParallelAutoInsideBlue in real time without a GUI. It stops at the OpMode's stop request or 30 seconds, prints physical events and writes a replay under `BioBuzzSim/sim-logs/`. A successful build means the run completed. Check the counters and readiness before judging the routine.
+- **live** starts Jacob's Driver Station. Start AdvantageScope separately and use its normal RLOG connection on localhost port 5800, or open a saved replay. FTCodeSim uses port 8080 for the Driver Station. Run one simulator at a time. The launcher disables AdvantageScope auto-configuration to preserve your layout, preferences and assets. It keeps the existing Mecanum data keys. No new UI is installed.
+
+The launcher uses the project's wrapper and Android Studio's bundled JDK on this Mac. Append `--offline` to use the local Gradle cache. The simulator needs the repository's Android SDK setup, TeamCode dependencies and local Bass jar. The simulator needs no CAD files at runtime.
+
+## Useful experiments
+
+```sh
+# Drive the current red routine at low voltage with the other hive state.
+./BioBuzzSim/run auto -Dbiobuzz.auto=ParallelAutoInsideRed -Dbiobuzz.vision=GARDEN -Dbiobuzz.volts=10
+
+# Test the no-camera fallback and missed intake.
+./BioBuzzSim/run auto -Dbiobuzz.vision=MISSING -Dbiobuzz.supply=EMPTY
+
+# Test storage and shooting without navigating to a flower.
+./BioBuzzSim/run live -Dbiobuzz.supply=BENCH
+
+# Compare the future intake time with a stuck beam.
+./BioBuzzSim/run auto -Dbiobuzz.pickupSeconds=1 -Dbiobuzz.beams=QUEUE_STUCK
+
+# Repeat the slowest observed shot sequence or try the original uniform estimate.
+./BioBuzzSim/run auto -Dbiobuzz.burst=5
+./BioBuzzSim/run auto -Dbiobuzz.feedSeconds=0.7 -Dbiobuzz.turretRate=90
+```
+
+For a bench check, select Comp TeleOp Blue and start. Hold gamepad 1 right trigger until four pieces have entered. Allow the queue debounce to finish. Release it, then use gamepad 2 right trigger to test the aim and speed interlocks or Y to exercise the override. Gamepad 1 X reverses. A fresh TeleOp begins empty. Starting TeleOp immediately after Auto carries the remaining physical inventory and depleted field forward. The competition code manages its own estimate separately.
+
+## How to read a replay
+
+Look under `RealOutputs/BioBuzz` alongside FTCodeSim's `Mecanum` outputs.
+
+| Signals | Question |
+|---|---|
+| Storage/physical, Storage/reported, queueBlocked, exitBlocked | Did a real beam transition make it through the software debounce? |
+| Storage/collected, exited, ejected, coldFeeds | What crossed the planned sensors? A cold feed has under 1 flywheel tick/s. |
+| Trigger/ticksPerSec, exitsBeforeAim, exitsBeforeSpeed | Did an override feed pollen while a controller reported unready? |
+| Turret/targetDegrees, controllerDegrees, degrees | Compare the commanded angle, the robot's estimate and the physical angle. |
+| Turret/power1, appliedPower, speedDegPerSec | How much time passes between a requested correction and a change in direction? |
+| Turret/physicalErrorDegrees, encoderSlipDegrees, readyButOff | Is physical aim outside the robot's tolerance despite the controller reporting ready? Error is target minus actual, wrapped to ±180°. |
+| Trigger/lastExitErrorDegrees, exitsReadyButOff | What was the angle error at the most recent exit? How many exits occurred with a false ready indication? |
+| Drive/forwardInPerSec, strafeInPerSec, turnDegPerSec | How fast did the chassis move in its own frame? |
+| Battery/volts, estimatedAmps | Did a dip in the shared supply coincide with a slower mechanism? |
+| Flywheel/lutTicksPerSec, ticksPerSec, power, ready | How did the wheel track the shooting table and recover? The LUT signal excludes manual overrides. |
+| Intake/rollerFraction, rampFraction, rampDown, leftServo, rightServo | Did both ramp commands lower the mechanism before pickup? |
+| Field/contact, remaining | Which pickup zone was available and how many pieces remained? |
+| Lights/position, Battery/volts, Vision/scenario, Scenario | What output and simulation conditions accompanied the event? |
+
+A physical exit is a piece crossing the trigger-exit beam. The flight animation is approximate and has no effect on scoring or sensors. The physical count can differ from the robot estimate during debounce, when a sensor fails, or when robot code resets its counter. Compare them after the pulse clears. `shootCycleForce()` checks the launcher alone. The simulator reports readiness at each exit without adding an interlock of its own.
+
+## Parameters
+
+Pass `-Dbiobuzz.NAME=VALUE` after the command. Launch options `auto`, `seconds` and `stream` belong in the run arguments. The other parameters below can also go in `tuning.properties` without the prefix. The test suite validates the file and uses isolated fixtures for its numerical checks. The table gives starting values.
+
+| NAME | Default | Meaning |
+|---|---|---|
+| auto, seconds | ParallelAutoInsideBlue, 30 | Concrete class in the auto package and replay duration limit |
+| supply | FIELD | FIELD for finite zones, BENCH for continuous supply, EMPTY for missed collection |
+| preload | -1 | Auto starts with four, fresh TeleOp with zero. Values 0–4 override simulated inventory only. |
+| vision | PARK | PARK, GARDEN or MISSING. Synthetic fiducial responses exercise both alliance branches. |
+| beams | PLANNED | Active-low funnel and trigger-exit sensors. MISSING keeps both clear. QUEUE_STUCK and EXIT_STUCK hold one blocked. |
+| pickupSeconds | 1.5 | Time for four with uninterrupted contact at full roller speed. Spin-up from rest adds time. |
+| burst | 3 | Practice sequence 1–5. Default uses the median first-to-fourth span of 0.87 s plus an estimated 0.175 s first feed. Use 0 for uniform spacing. |
+| feedSeconds | unset | Setting this alone selects uniform spacing, including the first feed. A value of 0.7 gives four feeds in 0.7 s at 2380 ticks/s. |
+| openVolts, batteryOhms | 12.8, 0.065 | Approximate rested voltage and effective resistance under load |
+| volts | unset | Supplying this fixes the battery voltage and disables sag. Try 12 for comparison, 10 or 9.5 for low voltage. |
+| spinUp, shotDropRpm | 2, 40 | Approximate time to 1400 ticks/s at full power at 12 V, and motor RPM lost per feed at the reference 3,000 RPM |
+| discGrams, compression, exitAngle, dragPerMeter | 1500, 1, 76, 0.035 | Combined steel mass, relative transfer, elevation in degrees, drag per metre |
+| rollerResponseMs | 35 | Intake and trigger speed response time in ms |
+| turretStart, turretRate, turretMax | 0, 860, 310 | Initial degrees from forward, speed gain and loaded cap in degrees/s |
+| turretDelayMs, turretResponseMs, turretDeadband | 35, 90, 0.018 | Command latency and speed response in ms, minimum servo power |
+| encoderSlipDegrees, slipAfterDegrees | 0, 180 | Signed encoder offset and travel threshold, in degrees |
+| driveForward, driveStrafe, driveAccel | 80, 61, 260 | Forward and strafe speeds in inches/s at 12 V and acceleration in inches/s² |
+| driveTurn, driveTurnAccel | 330, 750 | Angular speed in degrees/s and angular acceleration in degrees/s² |
+| rampDownSeconds, rampUpSeconds | 1.05, 0.95 | Full travel times in seconds |
+| missingHall | false | Set true to disconnect the simulated Hall switch. |
+
+## Build isolation
+
+The two IDE configurations and the shell launcher apply `sim.init.gradle`. It selects simulator tests and redirects build products to `BioBuzzSim/build`. Standard builds, competition sources and the existing SimTest stay separate. No deploy task runs. CAD, video, build products and logs are ignored locally. The shell command `./BioBuzzSim/run auto` can also stream with `-Dbiobuzz.stream=true`.
+
+By default test and live use the working competition code, excluding the team's diagnostic tests and tuners. Auto and tune compile just the current Auto, robot and Pedro paths. An optional scope flag must immediately follow the command.
+
+- `--auto-only` also excludes TeleOp while it is under development. The two TeleOp tests are skipped.
+- `--full` includes diagnostic and tuning OpModes and requires those Java files to compile.
+- `--committed` exports the last Git commit's auto, teleop, robot and Pedro Constants sources into a separate build folder. This explicit fallback ignores local competition edits and uses the working project's dependencies. It prints the commit used.
+
+## Extending the model
+
+- `Rig` registers hardware, preserves the shared turret encoder port and connects FTCodeSim's update/reset lifecycle. `Session` provides the SDK stop callback. `SimSession` isolates access to FTCodeSim's package-private live OpMode.
+- `Scenario` validates the inputs. `Drive`, `Battery`, `TurretAxis` and `MechanismMotor` describe the hardware. `FeedTiming` and `PollenFlow` handle transport.
+- `PollenField` owns finite pickup zones. Source indices 0–3 are north, east, south and west flowers. 4–5 are southwest and northeast gardens. -1 means no available source, 6 is the bench. Flowers require a deployed ramp. Each field keeps a `PollenScene` for display across Auto and TeleOp. Flight does not change physical inventory once a piece has crossed the beam.
+- `Signals` observes controller fields by type after initialization and publishes native PsiKit outputs. `MechanismPoses` supplies the nine component transforms. Camera frames, jam simulation, the two protruding pieces and scoring physics remain outside Level 2.
+
+See [measurements and assumptions](CALIBRATION.md) for the inputs behind these choices.
+
+## Rebuild the visual asset only when needed
+
+The installer is separate from Gradle. The following commands rebuild the asset from the December GLB in an isolated Python environment. The generator is keyed to this export's node IDs. Check the IDs, axle positions and `MechanismPoses` before using another revision.
+
+```sh
+python3 -m venv BioBuzzSim/build/cad-env
+BioBuzzSim/build/cad-env/bin/python -m pip install numpy==2.0.2 fast-simplification==0.1.12
+BioBuzzSim/build/cad-env/bin/python BioBuzzSim/assets/build_robot.py
+```
+
+The output directory is `BioBuzzSim/build/assets/Robot_SFRBioBuzzSim`. On another Mac, copy this entire folder into the folder shown by **AdvantageScope → Show Assets Folder**. Preserve any unrelated models. The generated preset and original window snapshot stay local and are ignored by Git. Use `python3 BioBuzzSim/assets/layout.py` to generate preset files from the saved macOS layout when it already has a Mecanum source in the BioBuzz 3D field. This script writes only in `BioBuzzSim/AdvantageScope/`.
+
+For the native file formats see [AdvantageScope custom assets](https://docs.advantagescope.org/more-features/custom-assets/) and [3D Field components and game pieces](https://docs.advantagescope.org/tab-reference/3d-field/).

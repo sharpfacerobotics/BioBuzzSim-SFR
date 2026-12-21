@@ -1,0 +1,84 @@
+# Level 2 measurements and assumptions
+
+This is a logic simulator for team 30450. The timing models drive the devices seen by the robot. None of the measurements here write back to the robot's configuration. The [run guide](README.md) lists overrides.
+
+## Driver practice
+
+The source is `cad/3_tip.MOV`, 155.155 s at about 29.97 fps. All video measurements below come from this practice run. I did not use the qualifier stream for calibration.
+
+### How fast did four pieces leave?
+
+I tracked rising yellow objects in the 4,653 decoded frames and checked the bursts visually. The event is the first visible frame of each rising track at the shooter. Each timestamp is uncertain by at least a frame (about 33 ms). Occlusion and differences in exit speed can add more error. These are five clear groups of four, excluding isolated shots and obscured groups.
+
+| Burst | First visible frames in clip seconds | Gaps in seconds | First to fourth |
+|---|---|---|---|
+| 1 | 5.668, 5.802, 6.268, 6.368 | 0.13, 0.47, 0.10 | 0.70 s |
+| 2 | 35.178, 35.278, 35.680, 35.880 | 0.10, 0.40, 0.20 | 0.70 s |
+| **3** | **61.388, 61.555, 61.955, 62.255** | **0.17, 0.40, 0.30** | **0.87 s** |
+| 4 | 100.302, 100.602, 100.735, 101.302 | 0.30, 0.13, 0.57 | 1.00 s |
+| 5 | 115.707, 116.208, 116.508, 116.808 | 0.50, 0.30, 0.30 | 1.10 s |
+
+Burst 3 has the median span. [FeedTiming](src/biobuzz/FeedTiming.java) uses its three gaps by default. The camera cannot show when the trigger was commanded or when a piece cleared the planned exit beam. The initial delay uses the team's estimate of 0.7 s divided by four. Continuous feed already at 2,380 ticks/s therefore produces simulated exits at roughly 0.175, 0.342, 0.742 and 1.042 s. The roller response adds about 35 ms from rest. Picking up a new piece or emptying the queue starts a new sequence.
+
+Practice gaps can include pauses for aiming or speed recovery. A controller that also pauses the trigger can increase the elapsed time again. Compare with `-Dbiobuzz.feedSeconds=0.7` for evenly spaced continuous feeds. Measure trigger command, actual velocity and exit beam together to isolate mechanical transport time.
+
+### What else can be inferred?
+
+- **Turret motion.** At approximately 31.31, 31.50, 31.70 and 31.90 s, the blue U-shaped housing rotates relative to the silver chassis plate. I estimated the change by expressing the two housing edges in the axes of the plate, scaling by its approximate 215 by 268 mm dimensions. The two edge estimates give about 90–117° over the first 0.38 s and 120–142° over the full 0.58 s. The faster segment suggests about **270°/s** in motion. A loaded cap of 310°/s allows some headroom. Motion blur, perspective, differing heights and unknown commanded power limit accuracy. These are estimates of changes in angle, with no absolute zero inferred from the clip.
+- **Flight.** In burst 2 the four tracks reached their highest positions in the image near 35.68, 35.78, 36.18 and 36.38 s, roughly 0.50 s after first visibility. That is time to an image peak. It does not establish the time to the hive, launch speed or angle. Level 2 leaves the team's shooting table and `shotTime` intact.
+- **Flywheel audio.** Short overlapping spectra of the practice audio show harmonics with a spacing near 47–48 Hz before bursts 2, 3 and 4 (around 34.9, 60.9 and 99.9 s). If this is one cycle per motor revolution, it corresponds to about 1,310–1,345 encoder ticks/s at 28 ticks/rev, consistent with the low end of the team's table. Other motors were active. The signal does not isolate a reliable spin-up interval, per-shot RPM drop or recovery time. No audio-derived motor constant is applied.
+- **Intake and ramp.** The view often hides the mouth behind the chassis, field structures or foreground objects. I could not identify four consecutive funnel crossings or a clean start and finish of the revised ramp stroke. Intake uses the requested 1.5 s for four. The team's 0.7 s software wait remains unchanged. The simulator uses provisional travel times of 1.05 s down and 0.95 s up to test slower deployment.
+
+## Level 2 tuning assumptions
+
+The [editable inputs](tuning.properties) set physical behavior independently of competition gains. These are starting values for logic tests. The practice clip and the descriptions of competition behavior leave the actual delays, electrical resistance and transfer efficiency uncertain.
+
+- **Turret.** Average the two servo commands, delay changes by 35 ms and remove a 0.018 deadband. Scale the remaining range to 0–1 and multiply by 860°/s. Cap the requested speed at 310°/s. Velocity closes 63% of the gap to the request in 90 ms. The axis coasts as power falls, reverses gradually and stops at the physical limits. This response lets the real feedback loop overshoot or oscillate. There is no programmed oscillation. A 90° closed-loop move includes corrections and deceleration, so dividing 90 by the cap understates its duration.
+- **Wrong aim.** The optional one-time encoder shift is measured from cumulative shaft travel. It lasts until the simulator resets the axis. Re-zeroing in the controller can compensate for the shift. Actual shots use physical yaw throughout. The fault tests one hypothesis. A wrong target or bad field pose can also cause a miss. The `readyButOff` check compares to the controller's active target using the team's shooting tolerance.
+- **Drivetrain.** The independent FTCodeSim settings use a 12 V reference. The earlier 13 V reference reduced attainable speed at the former fixed supply of 12 V. Speed, acceleration and turn settings are simulator estimates. Brake coefficients and natural deceleration come from the team's Pedro configuration. A faster simulated drivetrain can expose overshoot when the controller's expected speeds differ.
+- **Ramp and rollers.** A smooth cubic position curve eases both ends of each stroke. Reversing mid-stroke reverses the same path. Pickup at a flower requires both down commands and full extension. The 35 ms roller response affects beam timing, including brief continued transport after a stop. Velocity requests are capped by available voltage.
+- **Battery.** Each motor contributes a load estimate from power and speed relative to free speed. Add 1 A base load and estimated servo effort. The voltage approaches rested voltage minus current times resistance, with 45 ms sag and 220 ms recovery time constants and an 8 V model floor. Drive and motor speed use this same voltage. Servos use a regulated supply approximation. Voltage over a full match, motor heat, battery chemistry and hub resets are outside this approximation.
+- **Flywheel.** Six solid discs contribute about 0.000675 kg·m². The wheel and rotor add an estimated 0.000070 kg·m². The response time scales with total inertia. At 1,400 ticks/s (3,000 RPM), the reference shot removes the energy equivalent of a 40 RPM dip. Doubling the transfer factor would quadruple the energy removed at the same wheel speed. The model bounds the loss by the available wheel energy. Effective compression is a tunable coupling factor, independent of actual tubing geometry.
+
+## CAD landmarks
+
+The assembly files are `cad/SFRBIOBUZZmain_lazy.glb` and `cad/SFRBIOBUZZ-main_lazy_step.step`. The STEP export is AP242 in millimeters. The numbers below use GLB vertices after applying assembly transforms and converting to millimeters. Node numbers refer to this export. Reference pollen and loose components were excluded from the floor, opening and pivot measurements. The team's top view sets forward along −Y, left along +X and up along +Z. The exported shooter is turned sideways relative to the chassis. Hall zero follows the team's forward reference.
+
+| Landmark | Measurement | Level 2 use |
+|---|---|---|
+| Inner faces of intake plates, nodes 192 and 242 | X from −131.0 to 123.66 mm, about **10.03 in** apart | Half-width plus a 1.4 in ball radius for lateral overlap. Compression and the revised funnel are unknown. |
+| Center of the 145-tooth gear, node 1042 | X −3.61, Y 110.18 mm. Wheel-center midpoint near X −3.67, Y 59.3 mm | About **2.0 in aft** for the logged turret pose and animated pivot. The team's 2.5 in shooter offset uses a Pedro reference and may include a different point. |
+| Tire contact, node 512 | Z about −21.86 mm | Approximate ground datum |
+| 72 mm flywheel, node 1044 | Center Z 277.05 mm, **11.77 in above ground** | Approximate release height for the visual trajectory |
+| Compression guide, node 1003 | Top Z 263.06 mm, **11.22 in above ground** | Lip height. The actual center of the departing pollen still needs measurement. |
+
+A tangent perpendicular to the line from the wheel center (X −55.27, Z 277.05 mm) to the inner guide shoulder (X 18.51, Z 258.96 mm) suggests about **76° above horizontal**. Compression, contact location and slip can change that angle. Level 2 makes no scoring prediction. The camera pitch and the new beam positions remain unverified.
+
+## What the animation approximates
+
+- The chassis uses the center between the wheels as its origin. In the exported shooter, +X becomes forward at Hall zero. The static model excludes node 60, three named pollen instances, two halves of a fourth pollen and two off-robot compression samples. The mounted 4.5 mm guide remains.
+- The ramp mirrors one CAD arm and inverts the lip about its mounting line. The 102° stroke is an estimate from lowered CAD to a raised pose like the practice clip. Both sides move together. The revised shape, tubing, intake wheels and six discs are approximations. The rollers use direct motor rotation, with the last roller reversed. Marks help show shaft phase.
+- The field uses 24 collectible pollen in six zones and 16 sideline positions. Preloads come out of the starting side's rack. The field's static Nectar positions stay visible. PARK and GARDEN inject ideal tag data into HiveVision. The rendered hive stays fixed in either scenario.
+- Pollen follows an approximate path along the funnel, tied to pickup, feed and reverse progress. A release begins at flywheel center height about 20 mm ahead of the pivot. The 72 mm wheel at 1,400 ticks/s has a rim speed near 11.3 m/s. Multiplying by 0.46 and the compression setting gives about 5.2 m/s at baseline. The CAD-based 76° elevation gives a rise time near the observed half second. The projectile inherits chassis translation and rotation plus the muzzle's motion around the turret. Gravity and quadratic drag act until floor contact. The nominal drag coefficient of 0.035 per metre is provisional. Changes to the turret after release cannot steer a shot. There is no aim correction, hive collision, bounce, score detection or recovery of spent pieces. Pollen can visibly overlap field geometry or the intake. These arcs are for checking logic and timing.
+- Bench mode supplies unlimited pieces and retains the last 40 released pieces for display. EMPTY disables pickups. A disconnected beam affects only the controller's view of the physical events.
+
+## Hardware and field inputs
+
+| Item | Input and limits |
+|---|---|
+| Drive | Four team-reported 435 RPM motors. Uses FTCodeSim mecanum dynamics and Pinpoint with independent speed and acceleration estimates. The nominal 16 in collision box does not expand with the ramp. |
+| Turret | Two continuous Axon MAX commands drive one axis. Hall at 0°, assumed ±0.75° detection. The team's gear and encoder constants set ticks/degree and travel limits. The intake motor port exposes the turret encoder with the sign expected by the robot. |
+| Flywheel | Team-reported 1:1 drive, 72 mm Rhino wheel and six 60 mm steel disks at about 250 g each. The [goBILDA 6,000 RPM motor](https://www.gobilda.com/5203-series-yellow-jacket-motor-1-1-ratio-24mm-length-8mm-rex-shaft-6000-rpm-3-3-5v-encoder/) supplies the nominal 28 ticks/rev. A first-order motor response approximates 2 s to 1,400 ticks/s at 12 V full power. The estimated 40 RPM shot drop equals 18.7 ticks/s. Recovery depends on the actual controller. |
+| Intake and trigger | Both modeled as [goBILDA 1,150 RPM motors](https://www.gobilda.com/5202-series-yellow-jacket-planetary-gear-motor-5-2-1-ratio-24mm-length-6mm-d-shaft-1150-rpm-36mm-gearbox-3-3-5v-encoder/) at 145.1 ticks/rev. The trigger model is provisional. Timing stands in for the Gecko intake, tubing, mixed trigger wheels and final Gecko compression. |
+| Ramps and gate | Both ramp servos must reach the team's lowered commands. The inverted shape and one-sided CAD are abstracted into a deployment fraction. The old gate name resolves for SDK compatibility. It never impedes flow. |
+| Storage and lights | Four internal pieces. Each planned funnel or trigger-exit crossing creates an assumed 55 ms low pulse. The old mouth input stays clear. The robot owns its debounce, color commands and count. Two pieces protruding at the mouth, jams and bounce are outside the model. |
+| Power and mass | Rested supply 12.8 V and effective resistance 0.065 Ω. The team estimated 13.5 V charged and 10 or 9.5 V loaded. Use `volts` for a fixed operating point. The roughly 35 lb chassis estimate remains unverified. |
+| Vision | Synthetic PARK, GARDEN or missing tag observations for both alliances. No projection, occlusion or assumed 30° camera mount is needed. |
+
+The [FIRST BIOBUZZ manual §9.8](https://ftc-resources.firstinspires.org/ftc/game/manual/#page=74) gives a nominal 2.8 in POLLEN diameter. The [field setup in §10.3.1](https://ftc-resources.firstinspires.org/ftc/game/manual/#page=83) informs the four pieces per flower or garden. [PollenField](src/biobuzz/PollenField.java) uses approximate finite pickup zones in the team's 141.5 in frame, with 5–13 in forward reach and roughly 45° heading tolerance. The model omits loose pieces and hive redistribution.
+
+## Most useful measurements for the next level
+
+1. Log one turret sweep in each direction with time, both powers, encoder count and Hall state. Include part-power and full-power motion to measure how speed scales.
+2. Record flywheel power, encoder ticks/s, battery voltage, trigger target and both beam states on one clock during a four-piece feed. Start from rest and include the recovery. A 10 ms sample interval would resolve the modeled pulses.
+3. Record a side view with a scale at the exit and a view of the revised intake. Show a complete collection and ramp deployment. This can establish actual exit geometry and separate approach time from transport time.

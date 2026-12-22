@@ -107,6 +107,8 @@ By default nothing changes: `physics=SCRIPTED` keeps the pickup zones and displa
 ./BioBuzzSim/run auto -Dbiobuzz.physics=BRIDGE -Dbiobuzz.cameraFrames=true -Dbiobuzz.cameraPort=5801
 ```
 
+On Windows, run these in Git Bash. If cloning stops with "Filename too long", run `git config --global core.longpaths true` and clone again.
+
 - **`physics=BRIDGE`** runs a [Rapier](https://rapier.rs) physics helper in `physics/`. Walls, the HIVE frame's legs and FLOWERs stop the robot, which can drive under the frame, and Pinpoint reads the stopped pose. The intake takes real pieces, FLOWERs only with the ramp down. Launched POLLEN flies, lands and tips HIVEs: 3 NECTAR + 3 POLLEN or 8 POLLEN tip one, 3 + 2 or 7 POLLEN do not. Pushing a structure draws extra current, so `Battery/volts` dips. The Limelight sees only tags in its field of view, and tags move with a tipping HIVE. `vision=PARK` and `GARDEN` then both mean camera on.
 - **`cameraFrames=true`** also draws what the Limelight and the webcam see (`camera/`). Tag and colour results then come only from those pictures, with their real delay. `ElementVision.java` runs unchanged against them through desktop stand-ins for `VisionPortal` and `ColorBlobLocatorProcessor`, which exist only in the simulator's test sources.
 - **`-Dbiobuzz.cameraPort=5801`** shows the Limelight at <http://localhost:5801> and the webcam at <http://localhost:5802>, on this computer only.

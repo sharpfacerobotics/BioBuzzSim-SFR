@@ -24,8 +24,10 @@ function start(t) {
   let errors = '';
   program.stderr.on('data', (d) => { errors += d; });
   const lines = createInterface({input: program.stdout})[Symbol.asyncIterator]();
-  t.after(() => {
+  const exited = new Promise((done) => program.once('exit', done));
+  t.after(async () => {
     program.kill();
+    await exited; // Windows cannot delete the folder of a running program.
     rmSync(outer, {recursive: true, force: true});
   });
   return {
@@ -34,7 +36,7 @@ function start(t) {
       program.stdin.write(`${typeof request === 'string' ? request : JSON.stringify(request)}\n`);
       return JSON.parse((await lines.next()).value);
     },
-    closed: () => new Promise((done) => program.exitCode === null ? program.on('exit', done) : done(program.exitCode)),
+    closed: () => exited,
   };
 }
 

@@ -102,6 +102,12 @@ final class Signals {
         out("Scenario/turretDelayMs", r.scenario.turretDelayMs);
         out("Scenario/turretResponseMs", r.scenario.turretResponseMs);
         out("Scenario/turretDeadband", r.scenario.turretDeadband);
+        out("Scenario/turretStatic", r.scenario.turretStatic);
+        out("Scenario/flywheelHoldPower", r.scenario.flywheelHoldPower);
+        out("Scenario/funnelFriction", r.scenario.funnelFriction);
+        out("Scenario/floorBounce", r.scenario.floorBounce);
+        out("Scenario/rollDecel", r.scenario.rollDecel);
+        out("Scenario/hiveStuckPercent", r.scenario.hiveStuckPercent);
         out("Scenario/encoderSlipDegrees", r.scenario.encoderSlipDegrees);
         out("Scenario/slipAfterDegrees", r.scenario.slipAfterDegrees);
         out("Scenario/driveForward", r.scenario.driveForward);
@@ -174,6 +180,7 @@ final class Signals {
         int waiting = r.physics == null ? 0 : r.physics.mouth.size();
         out("Storage/withMouth", flow.count + waiting);
         Logger.recordOutput("BioBuzz/Intake/jammed", flow.jammed);
+        out("Intake/jams", flow.jams);
         out("Scenario/jamOnPickup", r.scenario.jamOnPickup);
         if (storage != null) out("Storage/reported", storage.getAmt());
         Logger.recordOutput("BioBuzz/Storage/queueBlocked", flow.queueBlocked());
@@ -208,6 +215,10 @@ final class Signals {
         out("Physics/time", w.time);
         Logger.recordOutput("BioBuzz/Physics/redHiveState", w.redState);
         Logger.recordOutput("BioBuzz/Physics/blueHiveState", w.blueState);
+        Logger.recordOutput("BioBuzz/Physics/redHiveStuck", w.redStuck);
+        Logger.recordOutput("BioBuzz/Physics/blueHiveStuck", w.blueStuck);
+        Logger.recordOutput("BioBuzz/Physics/wheelsSlipping", w.slipping);
+        out("Physics/hiveFrameSwayMm", w.swayMm);
         out("Physics/redTips", w.redTips);
         out("Physics/blueTips", w.blueTips);
         Logger.recordOutput("BioBuzz/Physics/contact", w.contact);

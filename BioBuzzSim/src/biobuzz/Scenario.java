@@ -29,9 +29,10 @@ final class Scenario {
     final int preload, jamOnPickup, shotSeed;
     final double speedSpreadPercent, pitchSpreadDegrees, feedSpreadPercent;
     final double jamClearSeconds, intakeGripMs;
-    final double pickupSeconds, volts, batteryOhms, spinUp, shotDropRpm, discGrams, compression;
+    final double pickupSeconds, volts, batteryOhms, spinUp, shotDropRpm, discGrams, compression, flywheelHoldPower;
+    final double funnelFriction, floorBounce, rollDecel, hiveStuckPercent;
     final double exitAngle, dragPerMeter, rollerResponseMs, spinRatio;
-    final double turretStart, turretRate, turretMax, turretDelayMs, turretResponseMs, turretDeadband;
+    final double turretStart, turretRate, turretMax, turretDelayMs, turretResponseMs, turretDeadband, turretStatic;
     final double encoderSlipDegrees, slipAfterDegrees;
     final double driveForward, driveStrafe, driveAccel, driveTurn, driveTurnAccel, driveTurnBrake;
     final double rampDownSeconds, rampUpSeconds;
@@ -81,6 +82,10 @@ final class Scenario {
         jamOnPickup = Integer.parseInt(p.value("jamOnPickup", "0"));
         if (jamOnPickup < 0) throw new IllegalArgumentException("jamOnPickup must be >= 0");
         jamClearSeconds = p.number("jamClearSeconds", .15, .02, 5);
+        funnelFriction = p.number("funnelFriction", 0, 0, 2);
+        floorBounce = p.number("floorBounce", .50, 0, .9);
+        rollDecel = p.number("rollDecel", .22, 0, 5);
+        hiveStuckPercent = p.number("hiveStuckPercent", 0, 0, 100);
         intakeGripMs = p.number("intakeGripMs", 45, 0, 500);
         pickupSeconds = p.number("pickupSeconds", 1.5, 0.8, 60);
         boolean uniform = p.has("feedSeconds");
@@ -97,6 +102,7 @@ final class Scenario {
         turretDelayMs = p.number("turretDelayMs", 35, 0, 500);
         turretResponseMs = p.number("turretResponseMs", 90, 0, 1000);
         turretDeadband = p.number("turretDeadband", .018, 0, .5);
+        turretStatic = Math.max(turretDeadband, p.number("turretStatic", .028, 0, .5));
         encoderSlipDegrees = p.number("encoderSlipDegrees", 0, -180, 180);
         slipAfterDegrees = p.number("slipAfterDegrees", 180, 0, 10000);
         driveForward = p.number("driveForward", 80, 1, 200);
@@ -110,6 +116,7 @@ final class Scenario {
         rollerResponseMs = p.number("rollerResponseMs", 35, 0, 500);
         spinUp = p.number("spinUp", 2, .01, 30);
         shotDropRpm = p.number("shotDropRpm", 40, 0, 6000);
+        flywheelHoldPower = p.number("flywheelHoldPower", .70, .3, .75);
         discGrams = p.number("discGrams", 1500, 0, 5000);
         compression = p.number("compression", 1, .5, 1.5);
         exitAngle = p.number("exitAngle", 76, 0, 90);

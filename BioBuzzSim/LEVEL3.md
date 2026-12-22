@@ -31,10 +31,14 @@ The final ParallelAutoInsideBlue run stopped at 25.59 seconds. It collected eigh
 
 The replay had 23 component poses, 1,515 distinct wheel rotations per wheel, six commanded light colors, all 40 pollen visible throughout, 512 Limelight frames and 504 webcam frames. The installed model matched the generated files byte for byte. Actual on-screen appearance was not checked in AdvantageScope.
 
+### Contact and friction update
+
+58 Java checks, 62 physics checks and 27 camera checks pass. `ParallelAutoInsideBlue` was run before and after the change with shot seeds 1 to 6. Every pair collected and launched the same number of pieces, tipped the blue HIVE once and projected 28 points. The funnel never jammed. Seed 7 draws the 5% HIVE fault: the first tip binds, and that Auto projects 8 points instead of 28 every time. The replay summary prints the seed, stuck HIVEs and jams. Set `hiveStuckPercent=0` when comparing robot code.
+
 ## Priorities for the next session
 
 1. Restart AdvantageScope after installing the model. Check the front lamps in a front three-quarter view and wheel phasing in slow motion. A photo with mount measurements will help adjust the two pod positions. The cosmetic wheel markers and light pod dimensions are estimates.
 2. Compare several red and blue paths, especially 180° turns, using `Drive/turnDegPerSec`, `Turret/state`, `Turret/physicalErrorDegrees` and `Trigger/lastExitErrorDegrees`. Calibrate braking from robot logs. Preserve unready shots in the simulation.
-3. Measure the turn response, compression, roller stall and real beam timing. The jam is a reproducible injected fault. Natural jams, flexible material deformation, pieces slipping out of an idle mouth and individual free roller spin are future work.
+3. Measure the turn response, compression, roller stall and real beam timing. The jam is a reproducible injected fault. Natural jams now come from the funnel's shape (see Contact, friction and faults in README.md). Flexible material deformation, pieces slipping out of an idle mouth and individual free roller spin are future work.
 4. Check a full Auto to TeleOp handoff on both alliances against manually counted field results. Add foul adjudication, other robots and legal scoring windows only if required. Verify the HIVE balance, camera mounts and flight against field data. The fixed field mesh in AdvantageScope cannot display HIVE rotation. Use `Physics/blueHiveDegrees` and `Physics/redHiveDegrees`.
 5. Keep the robot and simulator repositories separate. On this Mac the active project remote points at SFRBioBuzz. The intended collaboration repo is [BioBuzzSim-SFR](https://github.com/sharpfacerobotics/BioBuzzSim-SFR). The handoff archive contains only the BioBuzzSim folder. Do not include the local backup or any teamcode changes.

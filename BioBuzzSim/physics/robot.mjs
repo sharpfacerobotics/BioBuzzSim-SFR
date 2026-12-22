@@ -1,7 +1,7 @@
 // The robot: a box that follows the commanded field velocity through a traction-limited drive,
 // is stopped by fixed structures and pushes game pieces.
 
-import {CONTACT_SLOP, FIELD_HALF, GRAVITY, GROUP_ROBOT, ROBOT_CLEARANCE, TRACTION} from './constants.mjs';
+import {BOUNCE, CONTACT_SLOP, FIELD_HALF, GRAVITY, GRIP, GROUP_ROBOT, GROUP_ROBOT_SKIN, ROBOT_CLEARANCE} from './constants.mjs';
 import {quatAxisAngle, r4, wrap, yawOf, Z_AXIS} from './geometry.mjs';
 
 const BUMPER_FRICTION = 0.2; // assumption: plastic/aluminium chassis sliding on a wall or piece
@@ -16,10 +16,11 @@ const BUMPER_FRICTION = 0.2; // assumption: plastic/aluminium chassis sliding on
  * @typedef {object} Robot
  * @property {RobotConfig} config
  * @property {any} body
- * @property {any} collider
- * @property {number} maxForce   N, traction limit
+ * @property {any} collider   the box that structures touch, carries the mass
+ * @property {number} maxForce   N, static grip limit
  * @property {number} maxTorque  N m
  * @property {number} yawInertia kg m^2
+ * @property {boolean} slipping  wheels have broken loose, kinetic grip only
  * @property {boolean} contact   touched a structure during the last step
  * @property {number} push       mean structure contact force during the last step, N
  */
@@ -37,14 +38,16 @@ export function buildRobot(ctx, config) {
     .setRotation(quatAxisAngle(Z_AXIS, config.heading)).enabledTranslations(true, true, false)
     .enabledRotations(false, false, true).setGravityScale(0).setCanSleep(false));
   const collider = world.createCollider(R.ColliderDesc.cuboid(length / 2, width / 2, height / 2)
-    .setMass(mass).setFriction(BUMPER_FRICTION).setRestitution(0).setRestitutionCombineRule(R.CoefficientCombineRule.Min).setCollisionGroups(GROUP_ROBOT), body);
-  const maxForce = TRACTION * mass * -GRAVITY;
+    .setMass(mass).setFriction(BUMPER_FRICTION).setRestitution(BOUNCE.recoil).setRestitutionCombineRule(R.CoefficientCombineRule.Min).setCollisionGroups(GROUP_ROBOT), body);
+  world.createCollider(R.ColliderDesc.cuboid(length / 2, width / 2, height / 2).setDensity(0).setFriction(BUMPER_FRICTION)
+    .setRestitution(BOUNCE.robot).setRestitutionCombineRule(R.CoefficientCombineRule.Min).setCollisionGroups(GROUP_ROBOT_SKIN), body);
+  const maxForce = GRIP.static * mass * -GRAVITY;
   return {
     config, body, collider, maxForce,
     // Four corner wheels each give a quarter of the force at the half diagonal (assumption).
     maxTorque: maxForce * Math.hypot(length, width) / 2,
     yawInertia: mass * (length * length + width * width) / 12,
-    contact: false, push: 0,
+    slipping: false, contact: false, push: 0,
   };
 }
 
@@ -90,20 +93,24 @@ export function placeRobot(ctx, robot, at) {
   robot.body.setRotation(rot, true);
   robot.body.setLinvel({x: 0, y: 0, z: 0}, true);
   robot.body.setAngvel({x: 0, y: 0, z: 0}, true);
+  robot.slipping = false;
   return {x: pos.x, y: pos.y};
 }
 
 const clip = (value, limit) => Math.max(-limit, Math.min(limit, value));
 
 /**
- * Drive impulse for one substep: close the gap to the commanded velocity, limited by traction.
+ * Drive impulse for one substep: close the gap to the commanded velocity, limited by the wheels' grip.
  * @param {Robot} robot @param {{vx:number,vy:number,omega:number}} drive @param {number} h
  */
 export function applyDrive(robot, drive, h) {
   const {body, config, maxForce, maxTorque, yawInertia} = robot;
   const v = body.linvel();
   let jx = config.mass * (drive.vx - v.x), jy = config.mass * (drive.vy - v.y);
-  const j = Math.hypot(jx, jy), limit = maxForce * h;
+  const j = Math.hypot(jx, jy), kinetic = GRIP.kinetic / GRIP.static;
+  // Static grip holds up to its limit. Once broken, the wheels slide until less than the kinetic grip is asked for.
+  robot.slipping = j > maxForce * h * (robot.slipping ? kinetic : 1);
+  const limit = maxForce * h * (robot.slipping ? kinetic : 1);
   if (j > limit) { jx *= limit / j; jy *= limit / j; }
   body.applyImpulse({x: jx, y: jy, z: 0}, true);
   const jw = clip(yawInertia * (drive.omega - body.angvel().z), maxTorque * h);
@@ -111,22 +118,26 @@ export function applyDrive(robot, drive, h) {
 }
 
 /**
- * After a substep: did the box touch a fixed structure, and how hard (N) is it pressed?
+ * After a substep: did the box touch a fixed structure, how hard (N) is it pressed, and how hard does
+ * it push the HIVE frame along X, the direction its arms swing? The push on the frame is the momentum the robot
+ * lost: the engine's own contact impulses spike when a hit spreads over several bars.
  * @param {import('./field.mjs').Ctx} ctx @param {Robot} robot @param {number} h
- * @returns {{contact:boolean, force:number}}
+ * @param {number} vxBefore field X velocity just before the substep
+ * @returns {{contact:boolean, force:number, frameX:number}}
  */
-export function measureContact(ctx, robot, h) {
-  let contact = false, impulse = 0;
+export function measureContact(ctx, robot, h, vxBefore) {
+  let contact = false, impulse = 0, onFrame = false;
   ctx.world.contactPairsWith(robot.collider, (other) => {
     if (!ctx.structures.has(other.handle)) return;
     ctx.world.contactPair(robot.collider, other, (manifold) => {
       for (let i = 0; i < manifold.numContacts(); i++) {
         if (manifold.contactDist(i) <= CONTACT_SLOP) contact = true;
+        if (manifold.contactImpulse(i) > 0 && ctx.frame.has(other.handle)) onFrame = true;
         impulse += manifold.contactImpulse(i);
       }
     });
   });
-  return {contact, force: impulse / h};
+  return {contact, force: impulse / h, frameX: onFrame ? robot.config.mass * (vxBefore - robot.body.linvel().x) / h : 0};
 }
 
 /** Reply fields. @param {Robot} robot */
@@ -135,6 +146,6 @@ export function robotState(robot) {
   return {
     x: r4(t.x), y: r4(t.y), heading: r4(wrap(yawOf(robot.body.rotation()))),
     vx: r4(v.x), vy: r4(v.y), omega: r4(robot.body.angvel().z),
-    contact: robot.contact, pushNewtons: Math.round(robot.push * 10) / 10,
+    contact: robot.contact, pushNewtons: Math.round(robot.push * 10) / 10, slipping: robot.slipping,
   };
 }

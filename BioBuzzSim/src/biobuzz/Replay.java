@@ -69,6 +69,11 @@ public class Replay {
                 System.out.printf("Exits while turret unready %d, flywheel unready %d, ready but off target %d.%n",
                         rig.signals.exitsBeforeAim, rig.signals.exitsBeforeSpeed, rig.signals.exitsReadyButOff);
             }
+            if (rig.physics != null) {
+                System.out.printf("HIVE tips red %d, blue %d. Projected Auto points red %d, blue %d. Shot seed %d, "
+                        + "HIVE stuck %d times, funnel jams %d.%n", rig.physics.redTips, rig.physics.blueTips, rig.physics.score.red.total(true), rig.physics.score.blue.total(true),
+                        rig.flow.shots.seed, rig.physics.hiveSticks, rig.flow.jams);
+            }
             cycle.isStopped = true;
             cycle.wrap(op::stop);
         } finally {

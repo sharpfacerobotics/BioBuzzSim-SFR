@@ -1,10 +1,10 @@
 // One simulated field: Rapier world, structures, HIVEs, pieces and the robot.
-// Deterministic: no randomness, no wall clock; a fresh world is built on every init/reset.
+// Deterministic: seeded randomness only, no wall clock; a fresh world is built on every init/reset.
 
 import RAPIER from '@dimforge/rapier3d-compat';
-import {GRAVITY, MAX_SUBSTEP, PROTOCOL} from './constants.mjs';
+import {GRAVITY, MAX_SUBSTEP, PROTOCOL, TUNING_DEFAULTS} from './constants.mjs';
 import {buildField} from './field.mjs';
-import {applyStopPads, buildHive, hiveAngle, hiveTags, updateHiveState} from './hive.mjs';
+import {applyStopPads, buildHive, hiveAngle, hiveTags, seededRandom, swayFrame, updateHiveState, updateStuck} from './hive.mjs';
 import {cullLost, listPieces, spawnFieldPieces} from './pieces.mjs';
 import {applyDrive, buildRobot, measureContact, placeRobot, robotState} from './robot.mjs';
 import {runIntake} from './intake.mjs';
@@ -57,13 +57,17 @@ export class Simulation {
    * Build a fresh world.
    * @param {import('./robot.mjs').RobotConfig} robot @param {'field'|'none'} pieces
    * @param {number} [preload] POLLEN on the robot at the start, left out of the sideline rack on its side
+   * @param {Partial<typeof TUNING_DEFAULTS>} [tuning]
    */
-  init(robot, pieces, preload = 0) {
+  init(robot, pieces, preload = 0, tuning = {}) {
     if (this.ctx) this.ctx.world.free();
     const world = new this.R.World({x: 0, y: 0, z: GRAVITY});
     world.timestep = MAX_SUBSTEP;
     world.maxCcdSubsteps = 4; // resolve a rim hit and a second impact within the same substep
-    const ctx = {R: this.R, world, structures: new Set(), pieces: [], hives: [], robot: null};
+    const settings = {...TUNING_DEFAULTS, ...tuning};
+    const ctx = {R: this.R, world, structures: new Set(), frame: new Set(), pieces: [], hives: [], robot: null,
+      tuning: settings, random: seededRandom(settings.seed), sway: {x: 0, v: 0}};
+    this.frameForce = 0;
     buildField(ctx);
     ctx.hives = [buildHive(ctx, 'red'), buildHive(ctx, 'blue')];
     if (pieces === 'field') spawnFieldPieces(ctx, preload, robot.y);
@@ -94,13 +98,16 @@ export class Simulation {
     let contact = false, force = 0;
     for (let i = 0; i < n; i++) {
       applyDrive(robot, input.drive, h);
+      swayFrame(ctx, this.frameForce, h);
       for (const hive of ctx.hives) applyStopPads(hive, h);
       applyPieceMotion(ctx);
+      const vx = robot.body.linvel().x;
       world.step();
-      const touch = measureContact(ctx, robot, h);
+      const touch = measureContact(ctx, robot, h, vx);
       contact ||= touch.contact;
       force += touch.force;
-      for (const hive of ctx.hives) updateHiveState(hive);
+      this.frameForce = touch.frameX;
+      for (const hive of ctx.hives) { updateHiveState(hive); updateStuck(ctx, hive); }
       settleReleased(ctx);
       runIntake(ctx, robot, input.intake, h, captured);
     }
@@ -116,11 +123,11 @@ export class Simulation {
     const ctx = this.ctx;
     const pieces = listPieces(ctx, rotations);
     const hives = {};
-    for (const hive of ctx.hives) hives[hive.alliance] = {angle: r4(hiveAngle(hive)), state: hive.state};
+    for (const hive of ctx.hives) hives[hive.alliance] = {angle: r4(hiveAngle(hive)), state: hive.state, stuck: hive.stuck};
     return {
       ok: true, t: Math.round(this.t * 1e6) / 1e6, robot: robotState(ctx.robot), taken: captured.length, captured,
       pollen: pieces.pollen, redNectar: pieces.redNectar, blueNectar: pieces.blueNectar,
-      hives, scored: scoreSummary(ctx), tags: this.tags(),
+      hives, swayMm: Math.round(ctx.sway.x * 1e5) / 100, scored: scoreSummary(ctx), tags: this.tags(),
     };
   }
 

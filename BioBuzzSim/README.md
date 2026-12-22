@@ -118,6 +118,17 @@ On Windows, run these in Git Bash. If cloning stops with "Filename too long", ru
 - **`-Dbiobuzz.cameraPort=5801`** shows the Limelight at <http://localhost:5801> and the webcam at <http://localhost:5802>, on this computer only.
 - AdvantageScope uses the same sources as before. New signals are under `BioBuzz/Physics`, `BioBuzz/Camera` and `BioBuzz/Vision/visibleTags`. HIVE angles are numbers only, because AdvantageScope's field model cannot be moved from a log.
 
+### Contact, friction and faults
+
+These values are estimates unless a source is given. Most live in `physics/constants.mjs`, the ones worth changing in `tuning.properties`.
+
+- **Loose balls** keep half their speed in a floor bounce and roll further than before (`floorBounce`, `rollDecel`). They bounce off each other, the chassis, HIVEs and FLOWERs.
+- **The robot** recoils slightly from walls, FLOWERs and the HIVE frame. Its wheels break loose past 0.9 g and then hold only 0.7 g until the demand drops, so a hard push or reversal slides. Drive speeds and acceleration are unchanged.
+- **HIVEs** have always turned as free bodies on a hinge, so a tip accelerates, a heavier load tips faster and a faster ball kicks harder. The hinge now has friction. A robot hitting the frame rocks both hinges: flat out (2 m/s) that tips a HIVE one POLLEN short of tipping, but only when the push swings the loaded side down. Slower hits only make it swing. `hiveStuckPercent` sometimes binds a tip partway until a hard landing or another hit on the frame.
+- **FLOWERs** give up the bottom ball more slowly the more balls press on it. The lowered ramp lifts the stack as the robot drives in, higher for a faster entry, and the stack then drops.
+- **The funnel** jams when two balls arrive side by side, within about 12 mm of level. The shape is measured from the robot model: 80 mm neck, walls flaring at about 52° per side. Balls in single file do not jam. Only reversing the intake clears it, and `funnelFriction=0` turns it off.
+- **The flywheel** needs about 0.70 power to hold 1400 ticks/s at 12.5 V, as the team reported, and can hold it down to about 9 V. It recovers more slowly after a shot than it used to. **The turret** needs more power to start (`turretStatic`) than to keep moving.
+
 ### Please check these against the real field and robot
 
 The HIVE, frame, FLOWER and AprilTag layout follows the game manual's section 9 figures. `physics/constants.mjs` marks every value as printed in the manual, read off a figure, or assumed. The ones that matter most:
@@ -149,7 +160,9 @@ Look under `RealOutputs/BioBuzz` alongside FTCodeSim's `Mecanum` outputs.
 | Field/contact, remaining | Which pickup zone was available and how many pieces remained? |
 | Lights/color, Lights/position | Which PWM color did the robot command for both front floodlights? |
 | Drive/wheelRadians | Which way did each wheel spin in front left, front right, back left, back right order? |
-| Storage/withMouth, Physics/mouth, Intake/jammed | Are pieces waiting outside the queue or stalled at the entrance? |
+| Storage/withMouth, Physics/mouth, Intake/jammed, Intake/jams | Are pieces waiting outside the queue or stalled at the entrance? How often has it jammed? |
+| Physics/redHiveStuck, blueHiveStuck, hiveFrameSwayMm | Is a hinge bound partway? How far did a hit rock the HIVE frame? |
+| Physics/wheelsSlipping, contact, pushNewtons | Did the wheels break loose while pushing or reversing? |
 | Score/Blue/projectedPoints, Score/Red/projectedPoints | What is the estimated score if this period ends now? See [Level 3 assumptions](LEVEL3.md). |
 | Battery/volts, Vision/scenario, Scenario | What output and simulation conditions accompanied the event? |
 
@@ -175,7 +188,12 @@ Pass `-Dbiobuzz.NAME=VALUE` after the command. Launch options `auto`, `seconds` 
 | discGrams, compression, exitAngle, dragPerMeter | 1500, 1, 76, 0.035 | Combined steel mass, relative transfer, elevation in degrees, drag per metre |
 | rollerResponseMs | 35 | Intake and trigger speed response time in ms |
 | turretStart, turretRate, turretMax | 0, 860, 310 | Initial degrees from forward, speed gain and loaded cap in degrees/s |
-| turretDelayMs, turretResponseMs, turretDeadband | 35, 90, 0.018 | Command latency and speed response in ms, minimum servo power |
+| turretDelayMs, turretResponseMs, turretDeadband | 35, 90, 0.018 | Command latency and speed response in ms, minimum servo power while moving |
+| turretStatic | 0.028 | Servo power needed to start from rest |
+| flywheelHoldPower | 0.70 | Power that holds 1400 ticks/s at 12.5 V |
+| funnelFriction | 0.6 | Ball friction in the funnel, which decides how nearly level a pair must be to jam. 0 disables. |
+| floorBounce, rollDecel | 0.50, 0.22 | Share of speed kept in a floor bounce, and rolling slowdown in m/s² |
+| hiveStuckPercent | 5 | Chance that a HIVE tip binds partway. Repeats with shotSeed. |
 | encoderSlipDegrees, slipAfterDegrees | 0, 180 | Signed encoder offset and travel threshold, in degrees |
 | driveForward, driveStrafe, driveAccel | 80, 61, 260 | Forward and strafe speeds in inches/s at 12 V and acceleration in inches/s² |
 | driveTurn, driveTurnAccel | 330, 750 | Angular speed in degrees/s and angular acceleration in degrees/s² |

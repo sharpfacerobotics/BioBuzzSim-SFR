@@ -15,6 +15,7 @@ final class PollenFlow {
     private double pickup, feed, reverse;
     private int nextExit;
     boolean jammed;
+    int jams;
     private boolean jamTriggered;
     private double clearing;
     private int lastSource = -1;
@@ -41,6 +42,14 @@ final class PollenFlow {
     boolean exitBlocked() {
         return scenario.beams == Scenario.Beams.EXIT_STUCK ||
                 (scenario.beams != Scenario.Beams.MISSING && exitPulse > 0);
+    }
+
+    /** Stall the rollers until the robot reverses for jamClearSeconds. */
+    void jam() {
+        if (jammed) return;
+        jammed = true;
+        clearing = 0;
+        jams++;
     }
 
     // One small timestep, max 20 ms. Return true when a piece crosses the exit.
@@ -103,7 +112,8 @@ final class PollenFlow {
             pickup += dt * intake;
             if (!jamTriggered && scenario.jamOnPickup == collected + 1
                     && pickup >= .2 * scenario.pickupSeconds / CAPACITY) {
-                jammed = jamTriggered = true;
+                jamTriggered = true;
+                jam();
                 return false;
             }
             if (pickup + 1e-9 >= scenario.pickupSeconds / CAPACITY) {

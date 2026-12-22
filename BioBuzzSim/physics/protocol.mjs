@@ -1,7 +1,7 @@
 // JSON-lines protocol: one request line in, exactly one reply object out. Validates at the boundary.
 // Unknown keys are ignored in both directions.
 
-import {MAX_DT, MOUTH_DEFAULTS, ROBOT_DEFAULTS} from './constants.mjs';
+import {MAX_DT, MOUTH_DEFAULTS, ROBOT_DEFAULTS, TUNING_DEFAULTS} from './constants.mjs';
 import {MAX_PRELOAD} from './pieces.mjs';
 
 class ProtocolError extends Error {}
@@ -32,6 +32,17 @@ function robotConfig(raw) {
     if (out[k] <= 0) throw new ProtocolError(`robot.${k} must be positive`);
   }
   if (out.length > 1 || out.width > 1 || out.height > 1) throw new ProtocolError('robot box larger than 1 m');
+  return out;
+}
+
+/** Optional physics settings. @param {unknown} raw */
+function tuningConfig(raw) {
+  const t = obj(raw, 'tuning'), out = {};
+  const limits = {floorBounce: [0, .9], rollDecel: [0, 5], hiveStuckPercent: [0, 100], seed: [0, 2 ** 31]};
+  for (const [k, [lo, hi]] of Object.entries(limits)) {
+    out[k] = num(t[k], `tuning.${k}`, TUNING_DEFAULTS[k]);
+    if (out[k] < lo || out[k] > hi) throw new ProtocolError(`tuning.${k} must be in [${lo}, ${hi}]`);
+  }
   return out;
 }
 
@@ -108,7 +119,7 @@ export function handleLine(sim, line) {
         if (!Number.isInteger(preload) || preload < 0 || preload > MAX_PRELOAD) {
           throw new ProtocolError(`preload must be an integer 0..${MAX_PRELOAD}`);
         }
-        return {reply: sim.init(robotConfig(req.robot), pieces, preload), quit: false};
+        return {reply: sim.init(robotConfig(req.robot), pieces, preload, tuningConfig(req.tuning)), quit: false};
       }
       case 'step':
         if (!sim.ctx) throw new ProtocolError('step before init');

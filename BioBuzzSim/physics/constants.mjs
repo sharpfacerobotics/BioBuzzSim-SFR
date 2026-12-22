@@ -20,8 +20,11 @@ export const MAX_DT = 0.1; // assumption: refuse longer protocol steps
 export const FRICTION = 0.6; // tuning: pieces and structures
 // Starting estimates for outgoing / incoming normal speed. Fixed surfaces use the
 // lower of the two values. Tune from a drop test (sqrt(rebound height / drop height)).
-export const BOUNCE = {piece: .44, tile: .30, hive: .25, wall: .34};
-export const ROLL_DECEL = .38; // m/s² once rolling on tiles, estimate
+// `robot` is a piece hitting the chassis; `recoil` is the chassis hitting a wall, FLOWER or HIVE frame.
+export const BOUNCE = {piece: .60, tile: .50, hive: .25, wall: .34, robot: .35, recoil: .12};
+export const ROLL_DECEL = .22; // m/s² once rolling on tiles, estimate
+/** Settings a caller may send with init (protocol "tuning"). Estimates; HIVE faults are off unless asked for. */
+export const TUNING_DEFAULTS = {floorBounce: BOUNCE.tile, rollDecel: ROLL_DECEL, hiveStuckPercent: 0, seed: 1};
 
 /** Game pieces. */
 export const POLLEN_RADIUS = 0.071 / 2; // manual: POLLEN 0.071 m diameter
@@ -92,11 +95,18 @@ export const HIVE = {
   // Tuned to the field guide 12.3 calibration (3 NECTAR + 3 POLLEN tip, 3 + 2 hold;
   // 8 POLLEN tip, 7 hold): centre of mass height above the pivot along the stop bisector.
   // The lower CELL floor increases the lever arm of a resting load.
-  comRadius: 0.0226,
+  comRadius: 0.0218, // includes the hinge friction below
   angularDamping: 0.5, // assumption
   stops: {travel: 0.025, stiffness: 150, damping: 4.5, maxTorque: 12}, // tuning
   alternate: {blue: Math.PI / 3, red: -Math.PI / 3}, // tuning: joint angle of the second stop
   restingSpeed: 0.05, // assumption: a piece slower than this (m/s) is resting
+  hingeFriction: 0.015, // assumption: kinetic (sliding) bearing torque while the arm swings, N m
+  // Robot hits land on the frame, which rocks on the tiles and carries the hinges with it. Assumptions:
+  // moving mass felt at the hinge height, share of a low hit that reaches it, rocking rate and damping ratio.
+  sway: {mass: 20, lever: 0.8, hertz: 4, damping: 0.15, max: 0.05},
+  // Occasional fault: the hinge binds between these fractions of a tip. A frame speed (m/s) or a single
+  // piece impulse (N s) above these frees it. A 25 g POLLEN landing at 3 m/s gives about 0.09 N s.
+  stuck: {from: 0.3, to: 0.7, freeSpeed: 0.3, freeImpulse: 0.07},
 };
 
 /** AprilTags: 82.55 mm (team: limelight/pipeline0_biobuzz_hive_tags.json fiducial_size; manual fig 9-16 36h11). */
@@ -105,8 +115,14 @@ export const TAG_SIZE = 0.08255;
 /** Robot defaults (protocol). */
 export const ROBOT_DEFAULTS = {length: 0.4064, width: 0.4064, height: 0.33, mass: 14.5, x: 0, y: 0, heading: 0};
 export const ROBOT_CLEARANCE = 0.005; // assumption: chassis box floats 5 mm over the tiles
-export const TRACTION = 1.0; // assumption: drive force limit = TRACTION * m * g
+// Drive force limit = grip * m * g. Past the static limit the wheels break loose and only the lower kinetic
+// grip is left until the demand drops back under it. Estimates for mecanum wheels on foam tiles.
+export const GRIP = {static: 0.9, kinetic: 0.7};
 export const CONTACT_SLOP = 0.002; // assumption: within 2 mm counts as touching
+
+/** Intake at a FLOWER (assumptions). Each POLLEN pressing down from above makes the bottom one slower to pull out.
+ * The lowered ramp is a wedge: driving in lifts the stack at `lift` times the closing speed. */
+export const FLOWER_INTAKE = {loadPerPollen: 0.25, lift: 0.7, minSpeed: 0.05, maxLift: 1.0};
 
 /** Intake. */
 export const INTAKE_THRESHOLD = 0.05; // protocol
@@ -115,7 +131,10 @@ export const MOUTH_HALF_DEPTH = 0.0625; // assumption: mouth box reaches back to
 /** Collision groups (Rapier: membership << 16 | filter). A released POLLEN ignores the robot until it is clear of the box.
  * The HIVE arms hang from the frame at the pivot and never touch it (the hinge carries them). */
 export const GROUP_DEFAULT = (0x0001 << 16) | 0xffff;
-export const GROUP_ROBOT = (0x0002 << 16) | 0xffff;
+export const GROUP_PIECE = (0x0020 << 16) | 0xffff;
+// The chassis is two boxes in one place, so walls and pieces can bounce off it differently.
+export const GROUP_ROBOT = (0x0002 << 16) | (0xffff & ~0x0020);
+export const GROUP_ROBOT_SKIN = (0x0002 << 16) | 0x0020;
 export const GROUP_RELEASED = (0x0004 << 16) | (0xffff & ~0x0002);
 
 export const GROUP_FRAME = (0x0008 << 16) | (0xffff & ~0x0010);

@@ -1,7 +1,7 @@
 // Game pieces: 40 POLLEN and 8 + 8 NECTAR, their starting positions, spawning and listing.
 
 import {FIELD_HALF, FLOWERS, FRICTION, HIVE, HOLLOW_INERTIA, NECTAR_MASS, NECTAR_RADIUS, PIECE_ANGULAR_DAMPING,
-  PIECE_LINEAR_DAMPING, GROUP_DEFAULT, GROUP_RELEASED, POLLEN_MASS, POLLEN_RADIUS, BOUNCE, WALL_THICKNESS} from './constants.mjs';
+  PIECE_LINEAR_DAMPING, GROUP_PIECE, GROUP_RELEASED, POLLEN_MASS, POLLEN_RADIUS, BOUNCE, WALL_THICKNESS} from './constants.mjs';
 import {IDENTITY, r4} from './geometry.mjs';
 import {CELL_HALF_WIDTH, cellFrames, cellToField} from './shapes.mjs';
 
@@ -36,7 +36,8 @@ export function spawnPiece(ctx, kind, at, v, released = false) {
   if (v) desc = desc.setLinvel(v.x, v.y, v.z);
   const body = world.createRigidBody(desc);
   const collider = world.createCollider(R.ColliderDesc.ball(radius).setDensity(0).setFriction(FRICTION)
-    .setRestitution(BOUNCE.piece).setCollisionGroups(released ? GROUP_RELEASED : GROUP_DEFAULT), body);
+    .setRestitution(Math.max(BOUNCE.piece, ctx.tuning?.floorBounce ?? 0)) // fixed surfaces take the lower of the two values
+    .setCollisionGroups(released ? GROUP_RELEASED : GROUP_PIECE), body);
   const piece = {kind, body, collider, released};
   ctx.pieces.push(piece);
   return piece;

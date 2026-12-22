@@ -31,8 +31,9 @@ final class PhysicsWorld implements AutoCloseable {
     Pose3d[] pollen = NONE, redNectar = NONE, blueNectar = NONE;
     double time, pushNewtons, redAngle, blueAngle;
     String redState = "rest", blueState = "rest";
-    boolean contact;
-    int steps, redTips, blueTips;
+    boolean contact, slipping, redStuck, blueStuck;
+    double swayMm;
+    int steps, redTips, blueTips, hiveSticks;
     private boolean started, fresh = true;
     private MotionVector placed, teleport;
 
@@ -64,7 +65,7 @@ final class PhysicsWorld implements AutoCloseable {
         Drive drive = r.drive;
         MotionVector pose = drive.getPosition();
         if (fresh || !started) {
-            seed(pose, r.flow.count);
+            seed(r, pose);
         } else if (moved(pose, placed)) {
             // Robot code moved FTCodeSim's true pose (Pinpoint setPosition at init). The protocol's
             // "place" moves the box and keeps every piece.
@@ -113,9 +114,10 @@ final class PhysicsWorld implements AutoCloseable {
     }
 
     // init the first time, reset afterwards. The protocol's reset also restores the starting pieces.
-    private void seed(MotionVector pose, int onBoard) {
+    private void seed(Rig r, MotionVector pose) {
         double[] at = toFtc(pose);
-        tags = bridge.place(started, at[0], at[1], at[2], fieldPieces, Math.min(PollenFlow.CAPACITY, onBoard));
+        tags = bridge.place(started, at[0], at[1], at[2], fieldPieces, Math.min(PollenFlow.CAPACITY, r.flow.count),
+                PhysicsBridge.tuning(r.scenario, r.flow.shots.seed));
         started = true;
         fresh = false;
         mouth.clear();
@@ -150,6 +152,8 @@ final class PhysicsWorld implements AutoCloseable {
         double x = Json.number(robot, "x", 0), y = Json.number(robot, "y", 0), h = Json.number(robot, "heading", 0);
         double vx = Json.number(robot, "vx", 0), vy = Json.number(robot, "vy", 0);
         contact = Boolean.TRUE.equals(robot.get("contact"));
+        slipping = Boolean.TRUE.equals(robot.get("slipping"));
+        swayMm = Json.number(reply, "swayMm", 0);
         pushNewtons = Math.max(0, Json.number(robot, "pushNewtons", 0));
         placed = toPedro(x, y, h);
         r.drive.place(placed, new MotionVector(vy * INCH, -vx * INCH, Json.number(robot, "omega", 0)), contact);
@@ -162,7 +166,9 @@ final class PhysicsWorld implements AutoCloseable {
                 continue;
             }
             double dx = captured[i].getX()-x, dy = captured[i].getY()-y;
-            mouth.add(new double[] {dx*Math.cos(h) + dy*Math.sin(h), -dx*Math.sin(h) + dy*Math.cos(h), captured[i].getZ()});
+            double[] next = {dx*Math.cos(h) + dy*Math.sin(h), -dx*Math.sin(h) + dy*Math.cos(h), captured[i].getZ()};
+            if (mouth.size() == 1 && Funnel.wedges(mouth.get(0), r.flow.pickupProgress(), next, r.scenario.funnelFriction)) r.flow.jam();
+            mouth.add(next);
         }
         pollen = pieces(reply.get("pollen"));
         redNectar = pieces(reply.get("redNectar"));
@@ -174,6 +180,11 @@ final class PhysicsWorld implements AutoCloseable {
             Map<String, Object> red = Json.object(Json.object(hives).get("red")), blue = Json.object(Json.object(hives).get("blue"));
             redAngle = Json.number(red, "angle", 0);
             blueAngle = Json.number(blue, "angle", 0);
+            boolean redNow = Boolean.TRUE.equals(red.get("stuck")), blueNow = Boolean.TRUE.equals(blue.get("stuck"));
+            if (redNow && !redStuck) hiveSticks++;
+            if (blueNow && !blueStuck) hiveSticks++;
+            redStuck = redNow;
+            blueStuck = blueNow;
             redState = String.valueOf(red.get("state"));
             blueState = String.valueOf(blue.get("state"));
         }

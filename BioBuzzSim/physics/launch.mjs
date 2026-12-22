@@ -2,7 +2,7 @@
 // They start inside or against the robot box (the shooter is on the robot), so they ignore the
 // robot until their centre is clear of it; after that they collide with it like any piece.
 
-import {GROUP_DEFAULT, POLLEN_RADIUS, NECTAR_RADIUS, PIECE_LINEAR_DAMPING, PIECE_ANGULAR_DAMPING, ROLL_DECEL} from './constants.mjs';
+import {GROUP_PIECE, POLLEN_RADIUS, NECTAR_RADIUS, PIECE_LINEAR_DAMPING, PIECE_ANGULAR_DAMPING} from './constants.mjs';
 import {spawnPiece} from './pieces.mjs';
 import {yawOf} from './geometry.mjs';
 
@@ -35,7 +35,7 @@ export function applyPieceMotion(ctx) {
       const slip = Math.hypot(v.x - radius * spin.y, v.y + radius * spin.x);
       if (slip < .06) {
         // Match angular and translational decay so a rolling piece does not skid.
-        const drag = ROLL_DECEL / Math.max(.02, Math.hypot(v.x, v.y));
+        const drag = ctx.tuning.rollDecel / Math.max(.02, Math.hypot(v.x, v.y));
         body.setLinearDamping(drag);
         body.setAngularDamping(drag);
         continue;
@@ -58,7 +58,7 @@ export function settleReleased(ctx) {
     const inside = Math.abs(dx * c + dy * s) < length / 2 + margin && Math.abs(-dx * s + dy * c) < width / 2 + margin
       && Math.abs(p.z - t.z) < height / 2 + margin;
     if (inside) continue;
-    piece.collider.setCollisionGroups(GROUP_DEFAULT);
+    piece.collider.setCollisionGroups(GROUP_PIECE);
     piece.released = false;
   }
 }

@@ -9,6 +9,8 @@ import {fieldBoxes} from './shapes.mjs';
  * @property {any} R                    the RAPIER module
  * @property {any} world                the RAPIER.World
  * @property {Set<number>} structures   collider handles of fixed structures (walls, FLOWERs, HIVE frames)
+ * @property {Set<number>} frame        the HIVE frame's share of `structures`
+ * @property {typeof import('./constants.mjs').TUNING_DEFAULTS} tuning
  */
 
 /**
@@ -20,11 +22,12 @@ export function addFixedBoxes(ctx, boxes) {
   const body = world.createRigidBody(R.RigidBodyDesc.fixed());
   for (const b of boxes) {
     const desc = R.ColliderDesc.cuboid(b.half.x, b.half.y, b.half.z).setTranslation(b.center.x, b.center.y, b.center.z)
-      .setRotation(b.quat).setFriction(FRICTION).setRestitution(b.part === 'floor' ? BOUNCE.tile : BOUNCE.wall)
+      .setRotation(b.quat).setFriction(FRICTION).setRestitution(b.part === 'floor' ? ctx.tuning.floorBounce : BOUNCE.wall)
       .setRestitutionCombineRule(R.CoefficientCombineRule.Min)
       .setCollisionGroups(b.part === 'hive-frame' ? GROUP_FRAME : GROUP_DEFAULT);
     const collider = world.createCollider(desc, body);
     if (b.part !== 'floor') ctx.structures.add(collider.handle);
+    if (b.part === 'hive-frame') ctx.frame.add(collider.handle);
   }
   return body;
 }

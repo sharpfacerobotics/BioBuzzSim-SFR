@@ -1,38 +1,100 @@
-// Fixed field structures as colliders: floor, perimeter wall, the four FLOWERs and the HIVE frame (shapes.mjs).
-// Every collider except the floor is a "structure": the robot reports contact with them.
+// Ground, spring-mounted frame, and FLOWER mounts. The same rigid bodies carry
+// contacts, the two HIVE hinges, the camera geometry and the logged poses.
+import {BOUNCE, FLOWERS, FRICTION, GROUP_DEFAULT, GROUP_FRAME} from './constants.mjs';
+import {buildWalls} from './walls.mjs';
+import {fieldBoxes, flowerBoxes, hiveFrameBoxes} from './shapes.mjs';
+import {IDENTITY, r4, rotate, sub} from './geometry.mjs';
 
-import {FRICTION, GROUP_DEFAULT, GROUP_FRAME, BOUNCE} from './constants.mjs';
-import {fieldBoxes} from './shapes.mjs';
+// Only the robot and game pieces contact the mounts. The floor and mounting
+// brackets overlap the support geometry by design.
+const CONTACTS = 0x0002 | 0x0020 | 0x0004;
+const ZERO = {x:0,y:0,z:0};
+const WALL_FOR_FLOWER = [0,3,2,1]; // FLOWERS order vs -X, -Y, +X, +Y
+const FRAME_INERTIA = 14, FLOWER_INERTIA = .38; // estimated effective kg m²
 
-/**
- * @typedef {object} Ctx  Shared simulation context.
- * @property {any} R                    the RAPIER module
- * @property {any} world                the RAPIER.World
- * @property {Set<number>} structures   collider handles of fixed structures (walls, FLOWERs, HIVE frames)
- * @property {Set<number>} frame        the HIVE frame's share of `structures`
- * @property {typeof import('./constants.mjs').TUNING_DEFAULTS} tuning
- */
-
-/**
- * Add fixed box colliders for a list of shapes.Box on one fixed body.
- * @param {Ctx} ctx @param {import('./shapes.mjs').Box[]} boxes
- */
-export function addFixedBoxes(ctx, boxes) {
+function attachBoxes(ctx, body, boxes, group) {
   const {R, world} = ctx;
-  const body = world.createRigidBody(R.RigidBodyDesc.fixed());
   for (const b of boxes) {
-    const desc = R.ColliderDesc.cuboid(b.half.x, b.half.y, b.half.z).setTranslation(b.center.x, b.center.y, b.center.z)
-      .setRotation(b.quat).setFriction(FRICTION).setRestitution(b.part === 'floor' ? ctx.tuning.floorBounce : BOUNCE.wall)
-      .setRestitutionCombineRule(R.CoefficientCombineRule.Min)
-      .setCollisionGroups(b.part === 'hive-frame' ? GROUP_FRAME : GROUP_DEFAULT);
-    const collider = world.createCollider(desc, body);
-    if (b.part !== 'floor') ctx.structures.add(collider.handle);
+    const pos = sub(b.center,body.translation());
+    const floor = b.part === 'floor';
+    const desc = R.ColliderDesc.cuboid(b.half.x,b.half.y,b.half.z).setTranslation(pos.x,pos.y,pos.z)
+      .setRotation(b.quat).setDensity(0).setFriction(FRICTION).setCollisionGroups(group)
+      .setRestitution(floor ? ctx.tuning.floorBounce : Math.max(BOUNCE.wall,ctx.tuning.chassisRestitution))
+      .setRestitutionCombineRule(R.CoefficientCombineRule.Min);
+    const collider = world.createCollider(desc,body);
+    if (!floor) ctx.structures.add(collider.handle);
     if (b.part === 'hive-frame') ctx.frame.add(collider.handle);
   }
-  return body;
 }
 
-/** Build floor, walls, FLOWERs and the HIVE frame. @param {Ctx} ctx */
+function support(R, mass, inertia) {
+  return R.RigidBodyDesc.dynamic().setGravityScale(0)
+    .setAdditionalMassProperties(mass,ZERO,{x:inertia,y:inertia,z:inertia},IDENTITY);
+}
+
 export function buildField(ctx) {
-  return addFixedBoxes(ctx, fieldBoxes());
+  const {R,world} = ctx;
+  buildWalls(ctx);
+  attachBoxes(ctx,world.createRigidBody(R.RigidBodyDesc.fixed()),
+    fieldBoxes().filter(b => b.part === 'floor'), GROUP_DEFAULT);
+
+  // The feet twist about the centre of the footprint. The frame cannot
+  // walk across the floor. Off-centre contact provides the actual torque.
+  const frame = ctx.tuning.frameSpring === 0 ? R.RigidBodyDesc.fixed() :
+    support(R,30,FRAME_INERTIA).enabledTranslations(false,false,false).enabledRotations(false,false,true);
+  ctx.support = world.createRigidBody(frame);
+  attachBoxes(ctx,ctx.support,hiveFrameBoxes(),GROUP_FRAME & (0xffff0000 | CONTACTS));
+
+  ctx.flowers = FLOWERS.map((f,i) => {
+    const wall = ctx.walls[WALL_FOR_FLOWER[i]].body;
+    const base = {x:f.x,y:f.y,z:0};
+    // Resolve the light bracket against the much heavier panel and robot.
+    const body = world.createRigidBody(support(R,1.2,FLOWER_INERTIA)
+      .setAdditionalSolverIterations(2).setTranslation(f.x,f.y,0));
+    attachBoxes(ctx,body,flowerBoxes(f),(0x0080 << 16) | CONTACTS);
+    // A contact on the flower loads its wall. The top can flex independently
+    // of the lower mounting point in either horizontal direction.
+    const joint = ctx.tuning.flowerSpring === 0 ?
+      R.JointData.fixed(sub(base,wall.translation()),IDENTITY,ZERO,IDENTITY) :
+      R.JointData.spherical(sub(base,wall.translation()),ZERO);
+    world.createImpulseJoint(joint,wall,body,true);
+    return {...f, body, base, direction:f.open};
+  });
+}
+
+// Return toward the installed orientation, with progressive resistance at
+// the limits of the mount. No scripted displacement or time-based animation.
+function restore(body,k,inertia,limit,h) {
+  if (!k || body.isSleeping()) return;
+  const q = body.rotation(), w = body.angvel();
+  const s = Math.hypot(q.x,q.y,q.z);
+  const angle = 2*Math.atan2(s,Math.abs(q.w));
+  const torque = k*(angle+4*Math.max(0,angle-limit));
+  const factor = s ? -Math.sign(q.w)*torque/s : 0;
+  const drag = .84*Math.sqrt(k*inertia);
+  body.applyTorqueImpulse({x:h*(factor*q.x-drag*w.x),y:h*(factor*q.y-drag*w.y),
+    z:h*(factor*q.z-drag*w.z)},false);
+}
+
+export function springMounts(ctx,h) {
+  restore(ctx.support,ctx.tuning.frameSpring,FRAME_INERTIA,.035,h);
+  for (const f of ctx.flowers) restore(f.body,ctx.tuning.flowerSpring,FLOWER_INERTIA,.055,h);
+}
+
+// Retain the same object for a stack across substeps, including while a
+// piece is being lifted. The intake needs its live opening direction.
+export function updateFlowers(ctx) {
+  for (const f of ctx.flowers) {
+    const t=f.body.translation(), q=f.body.rotation();
+    const open=rotate(q,{x:f.direction[0],y:f.direction[1],z:0});
+    f.x=t.x; f.y=t.y; f.position=t; f.rotation=q;
+    f.open=[open.x,open.y];
+  }
+}
+
+export function flowerState(ctx) {
+  return ctx.flowers.map(({body}) => {
+    const p=body.translation(), q=body.rotation();
+    return [p.x,p.y,p.z,q.w,q.x,q.y,q.z].map(r4);
+  });
 }

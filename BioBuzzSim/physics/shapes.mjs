@@ -159,7 +159,7 @@ function ring(at, q, hole, z0, z1) {
 }
 
 /** One FLOWER (manual fig 9-12, simplified to boxes). Local u faces the retrieval opening. */
-function flowerBoxes(flower) {
+export function flowerBoxes(flower) {
   const yaw = Math.atan2(flower.open[1], flower.open[0]);
   const q = quatAxisAngle(Z_AXIS, yaw), c = Math.cos(yaw), s = Math.sin(yaw);
   const at = (u, v, z) => ({x: flower.x + u * c - v * s, y: flower.y + u * s + v * c, z});
@@ -180,7 +180,7 @@ function flowerBoxes(flower) {
   return out;
 }
 
-/** Floor slab (top at z = 0), perimeter wall, FLOWERs and the HIVE frame: everything that never moves. @returns {Box[]} */
+/** Floor slab (top at z = 0), perimeter wall, FLOWERs and the HIVE frame: at their resting poses. @returns {Box[]} */
 export function fieldBoxes() {
   const t = WALL_THICKNESS / 2, h = WALL_HEIGHT / 2, reach = FIELD_HALF + WALL_THICKNESS;
   const out = [box('floor', {x: FLOOR_HALF, y: FLOOR_HALF, z: 0.05}, {x: 0, y: 0, z: -0.05})];
@@ -200,7 +200,7 @@ export function fieldBoxes() {
  * @param {Color} color @param {number} angle
  * @returns {{id:number, c:number[], n:number[], u:number[], size:number}[]}
  */
-export function tagPoses(color, angle) {
+export function tagPoses(color, angle, frameYaw=0) {
   const q = hingeRotation(angle), arr = (v) => [v.x, v.y, v.z], tags = [];
   for (const cell of Object.values(cellFrames(color))) {
     const ids = TAG_IDS[color][cell.side > 0 ? 'audience' : 'far'];
@@ -212,5 +212,27 @@ export function tagPoses(color, angle) {
       tags.push({id: ids[i], c: arr(cellToField(color, angle, cell, {x: TAG_S, y, z: TAG_W})), n, u, size: TAG_SIZE});
     });
   }
+  if (frameYaw) {
+    const c=Math.cos(frameYaw), s=Math.sin(frameYaw);
+    for (const tag of tags) for (const v of [tag.c,tag.n,tag.u]) {
+      [v[0],v[1]]=[c*v[0]-s*v[1],s*v[0]+c*v[1]];
+    }
+  }
   return tags;
+}
+
+/** Panel order is -X, -Y, +X, +Y. Within a side, parallel coordinates
+ * increase from negative to positive. Shared by collision and camera models. */
+export function wallPanels(motion = []) {
+  const out = [], half = FIELD_HALF/3, t = WALL_THICKNESS/2, z = WALL_HEIGHT/2;
+  for (const sign of [-1,1]) for (const alongY of [true,false]) {
+    const normal = sign*(FIELD_HALF+t);
+    for (const along of [-2*half, 0, 2*half]) {
+      const [dx,dy,yaw] = motion[out.length] ?? [0,0,0];
+      const x = (alongY ? normal : along)+dx, y = (alongY ? along : normal)+dy;
+      out.push(box('wall', {x:alongY ? t : half, y:alongY ? half : t, z},
+        {x,y,z}, quatAxisAngle(Z_AXIS,yaw)));
+    }
+  }
+  return out;
 }

@@ -11,7 +11,7 @@ public class FrictionTest {
         Rig r = new Rig(scenario("volts", volts));
         r.flywheel.setPower(power);
         for (int i = 0; i < 3000; i++) r.flywheel.update(.01);
-        return r.flywheel.getVelocity();
+        return r.flywheel.speed;
     }
 
     @Test public void shootingSpeedTakesTheReportedPowerAndSurvivesALowBattery() {
@@ -55,12 +55,14 @@ public class FrictionTest {
 
     @Test public void onlyPairsThatArriveSideBySideWedgeInTheFunnel() {
         double[] left = {.25, .05, .0355}, right = {.252, -.05, .0355};
-        assertTrue(Funnel.wedges(left, 0, right, .6));
-        assertFalse("friction off", Funnel.wedges(left, 0, right, 0));
-        assertFalse("slick walls let go", Funnel.wedges(left, 0, right, .3));
-        assertFalse("20 mm of stagger", Funnel.wedges(left, 0, new double[] {.27, -.05, .0355}, .6));
-        assertFalse("the first is already going in", Funnel.wedges(left, .2, right, .6));
-        assertFalse("single file, as from a FLOWER", Funnel.wedges(left, 0, new double[] {.255, .04, .0355}, .6));
+        Funnel regular = new Funnel(scenario("funnelFriction", ".6"));
+        assertTrue(regular.wedges(left, right));
+        assertFalse("friction off", new Funnel(scenario()).wedges(left, right));
+        assertFalse("slick walls let go", new Funnel(scenario("funnelFriction",".3")).wedges(left, right));
+        assertFalse("20 mm of stagger", regular.wedges(left, new double[] {.27, -.05, .0355}));
+        assertFalse("single file", regular.wedges(left, new double[] {.255, .04, .0355}));
+        assertFalse("wide neck", new Funnel(scenario("funnelFriction",".6","funnelNeckMm","150")).wedges(left,right));
+        assertFalse("steep walls", new Funnel(scenario("funnelFriction",".6","funnelAngleDegrees","70")).wedges(left,right));
     }
 
     @Test public void aWedgedPairStallsTheRollersUntilReversed() {

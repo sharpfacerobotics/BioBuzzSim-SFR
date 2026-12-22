@@ -17,13 +17,15 @@ fi
 case "${1:-test}" in
     test) suite='biobuzz.*Test' ;;
     tune) suite=biobuzz.TurretBench ;;
+    contact) suite=biobuzz.ContactReplay ;;
     live) suite=biobuzz.Live ;;
     auto) suite=biobuzz.Replay ;;
-    *) echo "Usage: BioBuzzSim/run [setup|test|tune|live|auto] [--auto-only|--full|--committed] [Gradle options]" >&2; exit 2 ;;
+    *) echo "Usage: BioBuzzSim/run [setup|test|tune|contact|live|auto] [--auto-only|--full|--committed] [Gradle options]" >&2; exit 2 ;;
 esac
 if [ "$#" -gt 0 ]; then shift; fi
 scope=competition
-if [ "$suite" = biobuzz.Replay ] || [ "$suite" = biobuzz.TurretBench ]; then scope=auto-only; fi
+if [ "$suite" = biobuzz.Live ]; then scope=full; fi
+if [ "$suite" = biobuzz.ContactReplay ] || [ "$suite" = biobuzz.Replay ] || [ "$suite" = biobuzz.TurretBench ]; then scope=auto-only; fi
 case "${1:-}" in
     --auto-only|--full|--committed) scope=${1#--}; shift ;;
 esac

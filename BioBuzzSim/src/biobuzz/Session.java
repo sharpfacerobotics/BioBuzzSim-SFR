@@ -24,6 +24,10 @@ final class Session {
         rig.signals.observe(mode);
         if (!auto && fromAuto != null) {
             rig.flow = new PollenFlow(rig.scenario, fromAuto.field, fromAuto.count);
+            if (fromAuto.jammed) {
+                rig.flow.jam();
+                rig.intake.blocked = true;
+            }
         } else {
             int preload = rig.scenario.preload;
             rig.flow = new PollenFlow(rig.scenario, new PollenField(rig.scenario.supply),

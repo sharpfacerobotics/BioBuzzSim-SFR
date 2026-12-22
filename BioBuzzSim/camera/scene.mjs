@@ -2,9 +2,9 @@
 // All shapes and sizes come from physics/shapes.mjs and physics/constants.mjs, so pictures and
 // collisions agree. Colours and lighting are chosen here and are all assumptions.
 
-import {FIELD_HALF, NECTAR_RADIUS, POLLEN_RADIUS} from '../physics/constants.mjs';
-import {add, rotate} from '../physics/geometry.mjs';
-import {fieldBoxes, hiveBoxes, tagPoses} from '../physics/shapes.mjs';
+import {FIELD_HALF, FLOWERS, NECTAR_RADIUS, POLLEN_RADIUS} from '../physics/constants.mjs';
+import {add, quatAxisAngle, quatMul, rotate, sub, Z_AXIS} from '../physics/geometry.mjs';
+import {fieldBoxes, flowerBoxes, hiveBoxes, hiveFrameBoxes, tagPoses, wallPanels} from '../physics/shapes.mjs';
 import {toCamera, turnToCamera, unit} from './pinhole.mjs';
 import {clear, drawBall, drawTag, fillFace, pixelWord, shadeFace} from './raster.mjs';
 import {BORDER_CELLS, tagGrid} from './tag-pattern.mjs';
@@ -18,6 +18,9 @@ import {BORDER_CELLS, tagGrid} from './tag-pattern.mjs';
  * @typedef {object} World
  * @property {number[][]} pollen @property {number[][]} redNectar @property {number[][]} blueNectar
  * @property {{red:{angle:number},blue:{angle:number}}} hives
+ * @property {number[][]} [walls]
+ * @property {number} [frameYaw]
+ * @property {number[][]} [flowers] world coordinates, then quaternion wxyz
  * @property {Tag[]} [tags] left out: taken from the HIVE angles
  */
 
@@ -67,7 +70,27 @@ export function boxFaces(box) {
   return faces;
 }
 
-const FIELD_FACES = fieldBoxes().flatMap(boxFaces);
+const FIELD_FACES = fieldBoxes().filter(b => b.part === 'floor').flatMap(boxFaces);
+const FRAME = hiveFrameBoxes();
+const MOUNTS = FLOWERS.map(f => flowerBoxes(f).map(b => ({...b,
+  center:sub(b.center,{x:f.x,y:f.y,z:0})})));
+
+function move(box, q, offset) {
+  return {...box,center:add(offset,rotate(q,box.center)),quat:quatMul(q,box.quat)};
+}
+
+/** Reconstruct world geometry from the same body poses used for contacts. */
+export function mountedBoxes(world) {
+  const {red,blue}=world.hives;
+  const yaw=quatAxisAngle(Z_AXIS,world.frameYaw ?? 0);
+  const boxes=[...FRAME,...hiveBoxes('red',red.angle),...hiveBoxes('blue',blue.angle)]
+    .map(b=>move(b,yaw,{x:0,y:0,z:0}));
+  for (const [i, f] of FLOWERS.entries()) {
+    const [x,y,z,w,qx,qy,qz]=world.flowers?.[i] ?? [f.x,f.y,0,1,0,0,0];
+    for (const b of MOUNTS[i]) boxes.push(move(b,{w,x:qx,y:qy,z:qz},{x,y,z}));
+  }
+  return boxes;
+}
 
 /** Tiles with seams inside the wall, plain floor outside. @param {View} view @returns {import('./raster.mjs').Shader} */
 function floorShader(view) {
@@ -97,10 +120,11 @@ export function drawScene(canvas, view, world) {
   clear(canvas, BACKDROP);
   const {red, blue} = world.hives;
   const floor = floorShader(view);
-  const moving = [...hiveBoxes('red', red.angle), ...hiveBoxes('blue', blue.angle)].flatMap(boxFaces);
+  const moving = mountedBoxes(world);
+  moving.push(...wallPanels(world.walls));
   for (const face of FIELD_FACES) drawFace(canvas, view, face, floor);
-  for (const face of moving) drawFace(canvas, view, face, floor);
-  const tags = world.tags ?? [...tagPoses('red', red.angle), ...tagPoses('blue', blue.angle)];
+  for (const face of moving.flatMap(boxFaces)) drawFace(canvas, view, face, floor);
+  const tags = world.tags ?? [...tagPoses('red', red.angle, world.frameYaw), ...tagPoses('blue', blue.angle, world.frameYaw)];
   for (const tag of tags) {
     const normal = unit(tag.n);
     drawTag(canvas, toCamera(view, tag.c), turnToCamera(view, normal), turnToCamera(view, unit(tag.u)),

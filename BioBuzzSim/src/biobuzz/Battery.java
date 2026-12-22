@@ -5,7 +5,7 @@ import org.codeblooded.ftcodesim.hardware.devices.SimVoltageSensor;
 /** Shared supply. Currents are first-order estimates for voltage sag, not hub measurements. */
 final class Battery extends SimVoltageSensor {
     private final Scenario scenario;
-    private double voltage;
+    private volatile double voltage;
     double amps;
 
     Battery(Scenario scenario) {

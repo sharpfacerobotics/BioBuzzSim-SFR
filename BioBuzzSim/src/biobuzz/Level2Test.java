@@ -100,6 +100,19 @@ public class Level2Test {
         assertEquals(29, axis.encoderTicks() / TICKS_PER_DEG, .001);
     }
 
+    @Test public void reversingRampBrakesBeforeChangingDirection() {
+        Rig r = new Rig(scenario("rampDownSeconds", "1", "rampUpSeconds", "1"));
+        r.left.setPosition(FLOWER_RAMP_LEFT_LOWERED_POS);
+        r.right.setPosition(FLOWER_RAMP_RIGHT_LOWERED_POS);
+        for (int i=0; i<6; i++) r.update(.05);
+        double before = r.ramp;
+        r.left.setPosition(FLOWER_RAMP_LEFT_RETRACTED_POS);
+        r.update(.01);
+        assertTrue(r.ramp > before);
+        for (int i=0; i<30; i++) r.update(.05);
+        assertEquals(0, r.ramp, 1e-9);
+    }
+
     @Test public void independentRampStrokesRequireBothCommandsAndFullTravel() {
         Rig r = new Rig(scenario("rampDownSeconds", "1.2", "rampUpSeconds", "0.8"));
         r.left.setPosition(FLOWER_RAMP_LEFT_LOWERED_POS);
@@ -133,6 +146,14 @@ public class Level2Test {
             r.update(.005);
         }
         return r.drive.getVelocity().toRobotFrame(r.drive.getPosition().theta);
+    }
+
+    @Test public void greaterMassSlowsAccelerationForTheSameMotorEffort() {
+        Rig normal = new Rig(scenario("volts", "12"));
+        Rig heavy = new Rig(scenario("volts", "12", "robotMassKg", "22"));
+        drivePower(normal, 1, 1, 1, 1);
+        drivePower(heavy, 1, 1, 1, 1);
+        assertTrue(driveFor(heavy, 20).x < .85 * driveFor(normal, 20).x);
     }
 
     @Test public void independentDriveTuningChangesActualMecanumMotion() {
@@ -208,7 +229,7 @@ public class Level2Test {
 
     @Test public void projectileFollowsGravityAndLosesRangeToDragAndSlip() {
         Pose3d free = shot("1", "0"), drag = shot("1", ".1"), slip = shot("0.8", ".1");
-        double v = 50 * 2 * Math.PI * .036 * .46;
+        double v = 50 * 2 * Math.PI * .036 * MechanismMotor.Flywheel.TRANSFER;
         assertEquals(MechanismPoses.RELEASE_Z + .5*v*Math.sin(Math.toRadians(76)) - 9.81/8, free.getZ(), 1e-6);
         assertTrue(free.getX() > drag.getX() && drag.getX() > slip.getX());
         assertTrue(free.getZ() > drag.getZ() && drag.getZ() > slip.getZ());

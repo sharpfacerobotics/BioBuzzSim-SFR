@@ -34,7 +34,7 @@ final class Rig implements SimHardwareMechanism {
     PollenFlow flow;
     TurretAxis turret;
     double lightPosition, ramp, logElapsed;
-    private double stroke;
+    private double rampSpeed;
     boolean rampDown;
     Runnable beforeStep = () -> {};
 
@@ -100,7 +100,11 @@ final class Rig implements SimHardwareMechanism {
         map.register("pollen_gate_servo", new SimServo());
         map.register(INTAKE_QUEUE_BEAM, beam(() -> flow.queueBlocked()));
         map.register(POLLEN_EXIT_BEAM, beam(() -> flow.exitBlocked()));
-        map.register(INTAKE_MOUTH_BEAM, beam(() -> false));
+        // The diagnostic OpMode reads the mouth directly. Approximate a beam
+        // across the funnel entrance before the queue pulse.
+        map.register(INTAKE_MOUTH_BEAM, beam(() -> scenario.beams != Scenario.Beams.MISSING &&
+                ((physics != null && !physics.mouth.isEmpty()) ||
+                 (flow.pickupProgress() > 0 && flow.pickupProgress() < .5))));
         map.register(LIMELIGHT, vision.camera);
         // ElementVision's webcam. The desktop VisionPortal stand-in never opens it.
         map.register(LOGITECH, mock(WebcamName.class, withSettings().stubOnly()));
@@ -133,10 +137,33 @@ final class Rig implements SimHardwareMechanism {
         flow = new PollenFlow(scenario, new PollenField(scenario.supply), Math.max(0, scenario.preload));
         left.setPosition(FLOWER_RAMP_LEFT_RETRACTED_POS);
         right.setPosition(FLOWER_RAMP_RIGHT_RETRACTED_POS);
-        servoPower[0] = servoPower[1] = lightPosition = stroke = ramp = logElapsed = 0;
+        servoPower[0] = servoPower[1] = lightPosition = rampSpeed = ramp = logElapsed = 0;
         rampDown = false;
         vision.camera.stop();
         signals.clear();
+    }
+
+    // Symmetric acceleration and braking at full travel. Compute the switch
+    // point from position and speed so a reversal first slows the moving ramp.
+    private void moveRamp(boolean lowering, double dt) {
+        double direction = lowering ? 1 : -1;
+        double time = lowering ? scenario.rampDownSeconds : scenario.rampUpSeconds;
+        double acceleration = 4 / (time*time);
+        double distance = lowering ? 1-ramp : ramp;
+        double speed = rampSpeed * direction;
+        double peak = Math.sqrt(acceleration*distance + speed*speed/2);
+        double up = Math.min(dt, Math.max(0, (peak-speed) / acceleration));
+        double travel = up*(speed + acceleration*up/2);
+        speed += acceleration*up;
+        double down = Math.min(dt-up, Math.max(0, speed / acceleration));
+        travel += down*(speed - acceleration*down/2);
+        ramp += direction*travel;
+        rampSpeed = direction*(speed - acceleration*down);
+        if (ramp >= 1-1e-9 || ramp <= 1e-9) {
+            ramp = ramp > .5 ? 1 : 0;
+            rampSpeed = 0;
+        }
+        rampDown = lowering && ramp == 1;
     }
 
     @Override public void update(double dt) {
@@ -147,12 +174,9 @@ final class Rig implements SimHardwareMechanism {
         turret.step(dt, servoPower[0], servoPower[1]);
         boolean lowering = Math.abs(left.getPosition() - FLOWER_RAMP_LEFT_LOWERED_POS) < 0.01
                 && Math.abs(right.getPosition() - FLOWER_RAMP_RIGHT_LOWERED_POS) < 0.01;
-        double oldStroke = stroke;
-        stroke = Math.max(0, Math.min(1, stroke + (lowering ? dt / scenario.rampDownSeconds
-                : -dt / scenario.rampUpSeconds)));
-        ramp = stroke * stroke * (3 - 2 * stroke);
-        rampDown = lowering && stroke >= 1 - 1e-9;
-        double servoAmps = 3 * Math.abs(turret.appliedPower) + (oldStroke == stroke ? 0 : 2);
+        double oldRamp = ramp;
+        moveRamp(lowering, dt);
+        double servoAmps = 3 * Math.abs(turret.appliedPower) + (oldRamp == ramp ? 0 : 2);
         double driveAmps = drive.amps() + (physics == null ? 0 : drive.pushAmps(physics.pushNewtons));
         battery.step(dt, driveAmps, intake.amps() + trigger.amps() + flywheel.amps(), servoAmps);
         double remaining = dt;
@@ -162,7 +186,7 @@ final class Rig implements SimHardwareMechanism {
             int ejected = flow.ejected, collected = flow.collected;
             PollenScene scene = flow.field.scene;
             scene.advance(step);
-            if (flow.step(step, source, intake.rollerFraction(), trigger.getVelocity(), flywheel.getVelocity())) {
+            if (flow.step(step, source, intake.rollerFraction(), trigger.getVelocity(), flywheel.speed)) {
                 signals.onExit(this);
                 // BRIDGE: the helper flies the piece from the same muzzle state the display arc uses.
                 if (physics == null) scene.release(this, false);
@@ -176,17 +200,18 @@ final class Rig implements SimHardwareMechanism {
             if (physics != null && flow.collected != collected && scenario.supply != Scenario.Supply.BENCH) physics.mouth.remove(0);
             remaining -= step;
         }
-        intake.blocked = flow.jammed;
         if (physics != null) {
             physics.step(this, dt);
             double[] at = PhysicsWorld.toFtc(drive.getPosition());
             double yaw = MechanismPoses.yaw(this);
             if (cameras != null) {
                 cameras.publish(new CameraFeed.Snapshot(physics.time, at[0], at[1], at[2], yaw, physics.pollen,
-                        physics.redNectar, physics.blueNectar, physics.redAngle, physics.blueAngle, physics.tags));
+                        physics.redNectar, physics.blueNectar, physics.redAngle, physics.blueAngle, physics.tags, physics.walls,
+                        physics.frameYaw, physics.flowers));
             }
             vision.see(at[0], at[1], at[2], yaw, physics);
         }
+        intake.blocked = flow.jammed;
         // The field hinges need the same sample cadence as the chassis pose.
         if (Logger.isRunning()) signals.logComponents(this);
         logElapsed += dt;

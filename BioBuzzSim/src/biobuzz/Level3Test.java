@@ -73,28 +73,87 @@ public class Level3Test {
         assertTrue(normal > 0 && normal < .5 * coast("0"));
     }
 
-    @Test public void deterministicJamNeedsSustainedReverseBeforeReload() {
-        Rig r = new Rig(scenario("supply","BENCH","jamOnPickup","2","rollerResponseMs","0"));
+    private static Rig row(int n, int preload, double friction, int forced) {
+        org.junit.Assume.assumeTrue(PhysicsBridgeTest.helper().equals(PhysicsBridge.SCRIPT));
+        Rig r = new Rig(scenario("physics","BRIDGE", "intakeRow", String.valueOf(n),
+                "preload", String.valueOf(preload), "rollerResponseMs","0",
+                "funnelFriction", String.valueOf(friction), "jamOnPickup", String.valueOf(forced)));
+        r.drive.setPosition(PhysicsWorld.toPedro(.75, -1, 0));
         r.intake.setPower(1);
-        for (int i=0; i<100; i++) stepRollers(r);
-        assertTrue(r.flow.jammed);
-        assertEquals(0, r.intake.rollerFraction(), 0);
-        assertEquals(1, r.flow.count);
-        assertFalse(r.flow.queueBlocked());
-        r.intake.setPower(-1);
-        for (int i=0; i<10; i++) stepRollers(r);
-        assertTrue(r.flow.jammed);
-        r.intake.setPower(0);
-        stepRollers(r);
-        r.intake.setPower(-1);
-        for (int i=0; i<14; i++) stepRollers(r);
-        assertTrue(r.flow.jammed);
-        stepRollers(r);
-        assertFalse(r.flow.jammed);
-        r.intake.setPower(1);
-        for (int i=0; i<120; i++) stepRollers(r);
-        assertEquals(4, r.flow.count);
-        assertEquals(4, r.flow.collected);
+        return r;
+    }
+
+    @Test public void simultaneousRowsCanWedgeAtTheNeckAndNeedSustainedReverse() {
+        for (int n = 2; n <= 4; n++) {
+            Rig r = row(n, 0, .6, 0);
+            try {
+                for (int i=0; i<100; i++) {
+                    stepRollers(r);
+                    assertEquals(40, r.physics.pollen.length + PollenScene.carried(r).length);
+                    if (i < 10) assertFalse("no jam out in front", r.flow.jammed);
+                }
+                assertEquals(n, r.physics.peakContacts);
+                assertEquals(2, r.physics.mouth.size());
+                assertTrue(r.flow.jammed);
+                assertEquals(0, r.intake.rollerFraction(), 0);
+                assertEquals(0, r.flow.count);
+                assertFalse(r.flow.queueBlocked());
+                r.intake.setPower(-1);
+                for (int i=0; i<10; i++) stepRollers(r);
+                assertTrue(r.flow.jammed);
+                r.intake.setPower(0);
+                stepRollers(r);
+                r.intake.setPower(-1);
+                for (int i=0; i<14; i++) stepRollers(r);
+                assertTrue(r.flow.jammed);
+                stepRollers(r);
+                assertFalse(r.flow.jammed);
+                assertEquals(0, r.physics.mouth.size());
+                assertEquals(40, r.physics.pollen.length);
+            } finally { r.close(); }
+        }
+    }
+
+    @Test public void fifthPollenIsMostlyInsideAndCannotJamAloneEvenWithFaultEnabled() {
+        Rig r = row(1, 4, .6, 1);
+        try {
+            for (int i=0; i<100; i++) stepRollers(r);
+            assertEquals(1, r.physics.peakContacts);
+            assertEquals(5, PollenScene.carried(r).length);
+            assertFalse(r.flow.jammed);
+            double x = PollenScene.carried(r)[4].getX() - r.drive.getPosition().toFtcCoords().x;
+            assertEquals(.008, x + Funnel.RADIUS - Funnel.FRONT, .0002);
+        } finally { r.close(); }
+    }
+
+    @Test public void simultaneousGripAloneDoesNotGuaranteeAJam() {
+        for (int force : new int[]{0, 1}) {
+            Rig r = row(4, 0, 0, force);
+            try {
+                for (int i=0; i<240; i++) stepRollers(r);
+                assertEquals(force, r.flow.jams);
+                assertEquals(force == 0 ? 4 : 0, r.flow.collected);
+                assertEquals(40, r.physics.pollen.length + PollenScene.carried(r).length);
+            } finally { r.close(); }
+        }
+    }
+
+    @Test public void reverseRetracesThePartlyCompletedPickup() {
+        Rig r = row(1, 0, .6, 0);
+        try {
+            for (int i=0; i<24; i++) stepRollers(r);
+            Pose3d before = PollenScene.carried(r)[0];
+            assertTrue(r.flow.pickupProgress() > .4);
+            r.intake.setPower(-1);
+            stepRollers(r);
+            Pose3d after = PollenScene.carried(r)[0];
+            assertTrue(after.getX() > before.getX());
+            assertTrue(after.getTranslation().getDistance(before.getTranslation()) < .025);
+            for (int i=0; i<40; i++) stepRollers(r);
+            assertEquals(0, r.flow.collected);
+            assertEquals(40, r.physics.pollen.length);
+            assertTrue(r.physics.mouth.isEmpty());
+        } finally { r.close(); }
     }
 
     @Test public void offCenterFlowerPickupStartsAtTheStackAndSlidesToTheFunnel() {
@@ -121,7 +180,7 @@ public class Level3Test {
 
     @Test public void twoMouthPiecesStayVisibleAndReturnToFieldOnReverse() {
         org.junit.Assume.assumeTrue(PhysicsBridgeTest.helper().equals(PhysicsBridge.SCRIPT));
-        Rig r = new Rig(scenario("physics","BRIDGE","preload","4"));
+        Rig r = new Rig(scenario("physics","BRIDGE","preload","4","funnelFriction","1.2","jamOnPickup","1"));
         try {
             r.drive.setPosition(PhysicsWorld.toPedro(-1.46,-.5942,Math.PI));
             r.left.setPosition(FLOWER_RAMP_LEFT_LOWERED_POS);
@@ -133,6 +192,7 @@ public class Level3Test {
             }
             Pose3d[] pieces = PollenScene.carried(r);
             assertEquals(6, pieces.length);
+            assertEquals("sequential single-file arrivals never jam", 0, r.flow.jams);
             assertTrue(Math.abs(pieces[4].getY() - pieces[5].getY()) > .071);
             assertEquals(4, r.flow.count);
             assertEquals(0, r.flow.collected);
@@ -149,6 +209,19 @@ public class Level3Test {
 
     private static Pose3d piece(double x, double y, double z) {
         return new Pose3d(x,y,z,Rotation3d.kZero);
+    }
+
+    @Test public void flowerScoringFollowsAPushedAndLeaningBracket() {
+        MatchScore m = new MatchScore();
+        m.begin(false, AllianceColor.BLUE, false);
+        Pose3d[] mounts = MatchScore.restingFlowers();
+        mounts[0] = new Pose3d(-1.7882,-.5942,0,new Rotation3d(0,-.09,0));
+        Pose3d[] empty = {};
+        Pose3d[] blue = {piece(-1.833,-.5942,.50)};
+        m.update(0,0,0,empty,empty,blue,mounts);
+        assertEquals(1,m.blue.flowers);
+        m.update(0,0,0,empty,empty,blue);
+        assertEquals(0,m.blue.flowers);
     }
 
     @Test public void endOfPeriodProjectionsKeepAutoAndDistinguishOwnerAndBonus() {

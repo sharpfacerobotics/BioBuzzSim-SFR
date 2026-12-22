@@ -1,7 +1,7 @@
 // The camera helper's requests: checking, drawing, detecting, replying.
 //
 // init     {op, mjpegPort, cameras:[{name, width, height, hfovDeg, vfovDeg?, mount, detect:"tags"|"blobs"}]}
-// frame    {op, t, camera, robot, pollen, redNectar, blueNectar, hives, tags?}
+// frame    {op, t, camera, robot, pollen, redNectar, blueNectar, hives, tags?, walls?, frameYaw?, flowers?}
 // snapshot {op, camera, file}
 // quit     {op}
 // A bad request gets {ok:false, error} and changes nothing.
@@ -52,6 +52,18 @@ function pieces(v, name) {
   if (v === undefined) return [];
   need(Array.isArray(v) && v.length <= MAX_PIECES, `${name} must be a list of at most ${MAX_PIECES} positions`);
   return v.map((p, i) => triple(p, `${name}[${i}]`));
+}
+
+function mountPoses(v) {
+  if (v === undefined || Array.isArray(v) && v.length===0) return [];
+  need(Array.isArray(v) && v.length===4, 'expected four flower mounts');
+  return v.map(p => {
+    need(Array.isArray(p) && p.length===7, 'flower pose must be [x,y,z,w,qx,qy,qz]');
+    const q=p.slice(3).map(x=>number(x,'flower rotation',-1,1));
+    const norm=Math.hypot(...q);
+    need(Math.abs(norm-1)<.002, 'expected unit flower quaternion');
+    return [...triple(p.slice(0,3),'flower position'),...q.map(x=>x/norm)];
+  });
 }
 
 function tagList(v) {
@@ -122,6 +134,8 @@ export function createSession({log, directory = process.cwd()}) {
     const world = {
       pollen: pieces(request.pollen, 'pollen'), redNectar: pieces(request.redNectar, 'redNectar'),
       blueNectar: pieces(request.blueNectar, 'blueNectar'), tags: tagList(request.tags),
+      walls: pieces(request.walls, 'walls'), flowers:mountPoses(request.flowers),
+      frameYaw:radians(request.frameYaw ?? 0,'frameYaw'),
       hives: {red: {angle: radians(hives.red.angle, 'hives.red.angle')}, blue: {angle: radians(hives.blue.angle, 'hives.blue.angle')}},
     };
     const started = performance.now();

@@ -2,16 +2,30 @@
 
 Level 3 runs the team's competition Java on FTCodeSim 0.3.1-beta. The robot sees FTC motor, servo, voltage, Limelight and sensor interfaces. Mechanism state advances from motor and servo commands. The robot's own controllers decide when to aim, collect, fire and stop.
 
-See the [Level 3 handoff](LEVEL3.md) for the changes, verification, scoring assumptions and remaining work. If you have the old robot asset, extract [Robot_SFRBioBuzzSim.zip](assets/Robot_SFRBioBuzzSim.zip) in the AdvantageScope user assets directory, then restart AdvantageScope. Keep the existing layout.
+See the [Level 3 handoff](LEVEL3.md) for the changes, verification, scoring assumptions and remaining work. On a new Mac with the 2026–27 FTC V1 field installed, run `python3 BioBuzzSim/assets/build_field.py --install` from the project root and restart AdvantageScope. The script creates a local field override and adds the two hinges to the packaged robot. Keep the existing layout.
 
 ## Run from Android Studio
 
 Use the green Run button with one of the two shared Gradle configurations in `.run/`. Run one at a time because they share RLOG port 5800.
 
-- **BioBuzz Sim** opens Jacob's Driver Station. Select an Auto or TeleOp, press **INIT**, then use **File → Connect to Simulator → RLOG** in AdvantageScope. Press **START** in the Driver Station when ready. Use this configuration for choosing routines and controlling the start time.
+- **BioBuzz Sim** opens the green Driver Station mock. Select an Auto or TeleOp, press **INIT**, then use **File → Connect to Simulator → RLOG** in AdvantageScope. Press the **play triangle** when ready. Use this configuration for choosing routines and controlling the start time.
 - **BioBuzz Auto** starts ParallelAutoInsideBlue immediately after compilation, streams live and saves a replay. Connect to Simulator via RLOG before launching to catch the beginning. To choose a different class, append e.g. `-Dbiobuzz.auto=ParallelAutoInsideRed` in its Gradle arguments.
 
 Both load [tuning.properties](tuning.properties) once at launch. Save the file, stop the running configuration and run it again. Starting a new OpMode in an already open Driver Station keeps the old settings. Jacob's original `SimTest.test` remains independent. If the configurations are missing, reopen the project.
+
+## Driver Station
+
+Use **BioBuzz Sim** or `./BioBuzzSim/run live` from the project root. The green window runs in the desktop JVM with FTCodeSim's OpMode lifecycle, hardware updates and RLOG. It uses the Driver Hub landscape layout. The network name, channel, ping and DS battery are display values for a local simulation. The displayed robot voltage and telemetry refresh together about every 400 ms. The smaller voltage is the minimum sampled since INIT, including dips between display updates. Controls, timers, physics and logs keep running at their own rates.
+
+`SingleController_BASIC` shows flywheel speed in encoder ticks/s. The simulated encoder reports steps of 20 ticks/s, so 1489 reads 1480 and 1491 reads 1500. This is the feedback the OpMode uses. Wheel energy and ball flight use the continuous shaft speed. Set either `stationRefreshMs` or `flywheelStepTicksPerSec` to zero to turn off that approximation for diagnostics.
+
+1. Click the left triangle for Autonomous or the right one for TeleOp. Scroll with the wheel, drag the list, or use the arrow keys and Enter. Escape dismisses a popup. The station scans the whole compiled `org.firstinspires.ftc.teamcode` package tree, including tests and tuners. It follows FTCodeSim's annotation registry and skips disabled and abstract classes. An OpMode can still depend on hardware or Android services the simulator does not implement.
+2. After selecting an Auto, use the tray at lower left to preselect a TeleOp. Tap again to clear it. **⋮ → Settings → Op Mode Auto Queue** controls automatic preselection from `@Autonomous(preselectTeleOp="...")`. Use the TeleOp display name. The setting defaults to on each launch. Manual selection works with automatic selection off.
+3. Press INIT and then play. The small square cancels during initialization. The large square or Escape stops a run. The switch toggles a 30-second Auto or 120-second TeleOp limit before play. The separate practice timer runs for 2:30.
+4. An Auto that finishes itself or hits the enabled timer loads the queued TeleOp and waits for INIT. Manual stop cancels the handoff. This follows [FIRST's preselection rules](https://ftc-docs.firstinspires.org/en/latest/programming_resources/shared/auto_load_opmode/auto-load-opmode.html).
+5. Connect gamepads in User 1 and User 2 order. With no first controller, use Jacob's keyboard mapping. WASD and IJKL are sticks, U/O are triggers, Q/E are bumpers and the arrows are the D-pad. Focus loss releases keyboard input. Scroll on the telemetry panel to read long output.
+
+The overflow menu provides simulator settings, status, local connection details and exit. The configuration, programming and inspection pages describe the simulated robot. They do not configure a physical hub. The station uses the [libGDX Jamepad build](https://central.sonatype.com/artifact/com.badlogicgames.jamepad/jamepad/2.30.0.0) for native Apple Silicon support. Leave Gradle online for the first build on a new computer. Standard SDL controller mappings are built in. Optional custom mappings go in `gamecontrollerdb.txt`.
 
 ## Tune Level 3
 
@@ -24,7 +38,7 @@ Edit **[BioBuzzSim/tuning.properties](tuning.properties)**. Keep one value per l
 | Turret holds the wrong angle | Set `encoderSlipDegrees=10` and `slipAfterDegrees=45` for a repeatable sensor fault. Restore `encoderSlipDegrees=0` afterwards. |
 | Drive is slow | Increase `driveAccel` for short runs, `driveForward` or `driveStrafe` for long ones. Check `Battery/volts` for load effects. |
 | Chassis coasts past a turn | Raise `driveTurnBrake` from 16 toward 20. Try 0 to compare the original braking. |
-| Intake needs a jam test | Try `jamOnPickup=3`. Reverse to clear it. Restore 0 afterwards. |
+| Intake needs a jam test | Run `./BioBuzzSim/run contact` to see a four-ball jam and reverse. Use `intakeRow=4` for a practice row in live FIELD mode. |
 | Chassis turns slowly | Increase `driveTurn` for sustained rotation or `driveTurnAccel` for the initial turn. |
 | Ramp moves too quickly | Increase `rampDownSeconds` or `rampUpSeconds`. A simulated flower becomes available only when fully down. |
 | Shots fall short | Check actual flywheel speed first. Raise `compression` slightly for more transfer. Compare `Trigger/lastExitMetersPerSec` and the RPM dip. |
@@ -46,8 +60,8 @@ The fault adds an offset to the encoder after the chosen **total distance turned
 
 The **SFR BioBuzz Sim** asset lives alongside the existing models on this Mac. The launcher leaves the saved UI alone. No CAD reimport is needed.
 
-1. If AdvantageScope was open during installation, reopen it if the new model is missing.
-2. Use **File → Import Layout…** and choose [BioBuzz.json](AdvantageScope/BioBuzz.json). This optional preset copies the original tabs and camera view and changes the sources on the 3D Field tab. Importing a layout reopens the windows. Export your current layout first if you have made changes since this snapshot. [Original.json](AdvantageScope/Original.json) restores the saved snapshot.
+1. Reopen AdvantageScope once after installing the 42-component model. Keep the current layout if it already shows the robot and game pieces.
+2. For a fresh installation with the optional local preset, use **File → Import Layout…** and choose [BioBuzz.json](AdvantageScope/BioBuzz.json). This optional preset copies the original tabs and camera view and changes the sources on the 3D Field tab. Importing a layout reopens the windows. Export your current layout first if you have made changes since this snapshot. [Original.json](AdvantageScope/Original.json) restores the saved snapshot.
 3. Use **File → Open Log(s)…** and select a new replay from `BioBuzzSim/sim-logs/`. Earlier Level 1 logs lack the 3D signals. Open **3D Field** and play. Find each launch at the rising steps of `BioBuzz/Storage/exited`.
 4. The same sources work for live RLOG on localhost port 5800 once an OpMode is initialized.
 
@@ -61,21 +75,23 @@ For manual setup on the 2026–2027 FTC field, use these sources in order. Keep 
 | BioBuzz/3D/BlueNectar | Game Piece | Nectar (Blue) |
 | BioBuzz/3D/RedNectar | Game Piece | Nectar (Red) |
 
-The 23 poses drive turret yaw, the linked flower ramp, the flywheel, the intake shaft, five trigger rollers, four mecanum wheels and ten color options for the two front floodlights. The robot-relative positions are in metres. Game pieces use field coordinates. Use slow playback for quick feeds. High-speed rollers may appear to reverse or freeze between display frames.
+The first 23 poses drive turret yaw, the linked flower ramp, the flywheel, the intake shaft, five trigger rollers, four mecanum wheels and ten color options for the two front floodlights. Poses 24 and 25 carry the blue and red hives. Poses 26–37 move three panels per wall. Pose 38 carries the shared hive support and poses 39–42 carry the four flowers. Both hive pivots move with the support. Older logs with active game pieces can hide the static versions of parts for which they have no poses. Use a fresh run to see all assemblies. The robot-relative positions are in metres. Game pieces use field coordinates. Use slow playback for quick feeds. High-speed rollers may appear to reverse or freeze between display frames.
 
 ## Run from the repository root
 
 ```sh
 ./BioBuzzSim/run test
 ./BioBuzzSim/run tune
+./BioBuzzSim/run contact
 ./BioBuzzSim/run auto
 ./BioBuzzSim/run live
 ```
 
 - **test** runs the JVM checks, including actual Storage, Turret, HiveVision, PollenLauncher, Trigger, Auto and TeleOp code. The storage check takes real time because the FTC timers use the system clock.
 - **tune** measures 90° response and moving-target lag with the current tuning file and prints a short summary.
+- **contact** saves an 11.5-second controlled replay with eight pollen in the miscalibrated red hive and four inside the robot. A row of four touches the intake, the rollers reverse, then the robot hits the frame and strafes into a flexible wall. Try `./BioBuzzSim/run contact -Dbiobuzz.intakeRow=1` for a single fifth ball. This check uses fixed settings and a sparse field so the results are independent of OpMode decisions. It needs the physics helper.
 - **auto** runs ParallelAutoInsideBlue in real time without a GUI. It stops at the OpMode's stop request or 30 seconds, prints physical events and writes a replay under `BioBuzzSim/sim-logs/`. A successful build means the run completed. Check the counters and readiness before judging the routine.
-- **live** starts Jacob's Driver Station. Start AdvantageScope separately and use its normal RLOG connection on localhost port 5800, or open a saved replay. FTCodeSim uses port 8080 for the Driver Station. Run one simulator at a time. The launcher disables AdvantageScope auto-configuration to preserve your layout, preferences and assets. It keeps the existing Mecanum data keys. No new UI is installed.
+- **live** starts the green station. Start AdvantageScope separately and use its normal RLOG connection on localhost port 5800, or open a saved replay. Driver inputs stay in-process. Run one simulator at a time. The launcher disables AdvantageScope auto-configuration to preserve your layout, preferences and assets. It keeps the existing Mecanum data keys.
 
 The launcher uses the project's wrapper and Android Studio's bundled JDK on this Mac. Append `--offline` to use the local Gradle cache. The simulator needs the repository's Android SDK setup, TeamCode dependencies and local Bass jar. The simulator needs no CAD files at runtime.
 
@@ -113,20 +129,20 @@ This copy enables `physics=BRIDGE` and `cameraFrames=true` in [tuning.properties
 
 On Windows, run these in Git Bash. If cloning stops with "Filename too long", run `git config --global core.longpaths true` and clone again.
 
-- **`physics=BRIDGE`** runs a [Rapier](https://rapier.rs) physics helper in `physics/`. Walls, the HIVE frame's legs and FLOWERs stop the robot, which can drive under the frame, and Pinpoint reads the stopped pose. The intake takes real pieces, FLOWERs only with the ramp down. Launched POLLEN flies, lands and tips HIVEs: 3 NECTAR + 3 POLLEN or 8 POLLEN tip one, 3 + 2 or 7 POLLEN do not. Pushing a structure draws extra current, so `Battery/volts` dips. The Limelight sees only tags in its field of view, and tags move with a tipping HIVE. `vision=PARK` and `GARDEN` then both mean camera on.
+- **`physics=BRIDGE`** runs a [Rapier](https://rapier.rs) physics helper in `physics/`. Walls, the HIVE frame's legs and FLOWERs stop the robot, which can drive under the frame, and Pinpoint reads the stopped pose. The intake takes real pieces, FLOWERs only with the ramp down. A normally calibrated hive tips under the reference loads of three nectar and three pollen or eight pollen. Placement, impacts and poor calibration can change the result. Pushing a structure draws extra current, so `Battery/volts` dips. The Limelight sees only tags in its field of view, and tags move with a tipping HIVE. `vision=PARK` and `GARDEN` then both mean camera on.
 - **`cameraFrames=true`** also draws what the Limelight and the webcam see (`camera/`). Tag and colour results then come only from those pictures, with their real delay. `ElementVision.java` runs unchanged against them through desktop stand-ins for `VisionPortal` and `ColorBlobLocatorProcessor`, which exist only in the simulator's test sources.
 - **`-Dbiobuzz.cameraPort=5801`** shows the Limelight at <http://localhost:5801> and the webcam at <http://localhost:5802>, on this computer only.
-- AdvantageScope uses the same sources as before. New signals are under `BioBuzz/Physics`, `BioBuzz/Camera` and `BioBuzz/Vision/visibleTags`. HIVE angles are numbers only, because AdvantageScope's field model cannot be moved from a log.
+- AdvantageScope uses the same sources as before. New signals are under `BioBuzz/Physics`, `BioBuzz/Camera` and `BioBuzz/Vision/visibleTags`. When game-piece sources are active, the local field override hides the stationary hives, support, rails and flowers. The 42-component model draws the moving assemblies.
 
 ### Contact, friction and faults
 
 These values are estimates unless a source is given. Most live in `physics/constants.mjs`, the ones worth changing in `tuning.properties`.
 
 - **Loose balls** keep half their speed in a floor bounce and roll further than before (`floorBounce`, `rollDecel`). They bounce off each other, the chassis, HIVEs and FLOWERs.
-- **The robot** recoils slightly from walls, FLOWERs and the HIVE frame. Its wheels break loose past 0.9 g and then hold only 0.7 g until the demand drops, so a hard push or reversal slides. Drive speeds and acceleration are unchanged.
-- **HIVEs** have always turned as free bodies on a hinge, so a tip accelerates, a heavier load tips faster and a faster ball kicks harder. The hinge now has friction. A robot hitting the frame rocks both hinges: flat out (2 m/s) that tips a HIVE one POLLEN short of tipping, but only when the push swings the loaded side down. Slower hits only make it swing. `hiveStuckPercent` sometimes binds a tip partway until a hard landing or another hit on the frame.
-- **FLOWERs** give up the bottom ball more slowly the more balls press on it. The lowered ramp lifts the stack as the robot drives in, higher for a faster entry, and the stack then drops.
-- **The funnel** jams when two balls arrive side by side, within about 12 mm of level. The shape is measured from the robot model: 80 mm neck, walls flaring at about 52° per side. Balls in single file do not jam. Only reversing the intake clears it, and `funnelFriction=0` turns it off.
+- **Drive** uses a shared translation and rotation traction limit at each wheel. At the default mass of 14.5 kg the existing drive settings apply. Increasing mass reduces acceleration for the same motor effort. Wall and frame impacts can cause recoil. Wheel grip uses estimated static and sliding coefficients of 0.9 and 0.7.
+- **Hives** rotate under gravity, contact impulses and bearing friction. An off-center strike twists the supporting frame about its center. Both hinges and their tags follow the frame as it springs back. Impact torque along the tipping axis also excites the arms. Each hinge receives a calibration once per match from `shotSeed`. A faulty hinge waits at its current stop until extra load supplies enough torque or a hard hit releases it. The arm swings freely after release. A tip counts when the arm reaches 99% of travel toward the opposite stop.
+- **Flowers** move with the adjacent wall. A direct impact bends the mount and loads the wall. The stack, intake, cameras and scoring use the displaced rings. Flowers resist extraction more when the approach is off-center or more pieces press on the bottom ball. A faster ramp impact lifts the stack higher. The fall uses gravity and rigid-body contacts.
+- **Intake** tracks contacts across the whole roller span before checking room. Up to two balls can wait ahead of the four queue slots. A jam requires a pair gripped together. Arrival stagger, guide angle, throat width and friction determine whether the pair wedges. A ball that arrives later cannot jam with one already parked. Sustained reverse clears the jam. A partially collected ball backs out along the pickup path.
 - **The flywheel** needs about 0.70 power to hold 1400 ticks/s at 12.5 V, as the team reported, and can hold it down to about 9 V. It recovers more slowly after a shot than it used to. **The turret** needs more power to start (`turretStatic`) than to keep moving.
 
 ### Please check these against the real field and robot
@@ -136,7 +152,7 @@ The HIVE, frame, FLOWER and AprilTag layout follows the game manual's section 9 
 - **Camera mounts**, `limelightForward` to `webcamPitch` in `tuning.properties`. The Limelight sits on top of the shooter and turns with the turret. Its position is scaled from a CAD side view, and its angle is the team's estimate of 30° from vertical, taken as looking 30° up. Neither has been measured on the robot. The angle decides which side Auto shoots from: in `ParallelAutoInsideBlue`, 30° and 45° read the HIVE correctly before both volleys, but at 60° the camera misses the tags and `HiveVision` falls back to its position guess. The webcam mount is assumed.
 - **HIVE mass, inertia and balance.** These are tuned to the field guide's tip counts, and the balance that satisfies all four counts is a narrow band.
 - **Tag spacing and frame lean**, read off the figures without a printed number.
-- **Launch speed and angle**, which come from the existing flight settings and have not been checked against real shots.
+- **Launch speed and angle**, checked against practice footage and a controlled launch comparison. See [calibration](CALIBRATION.md) for the limits of the estimate.
 
 Pictures have no blur, noise, glare or lens distortion, and the robot itself is not drawn, so real detection range is shorter. Touching pieces of one colour count as one blob.
 
@@ -155,13 +171,18 @@ Look under `RealOutputs/BioBuzz` alongside FTCodeSim's `Mecanum` outputs.
 | Trigger/lastExitErrorDegrees, exitsReadyButOff | What was the angle error at the most recent exit? How many exits occurred with a false ready indication? |
 | Drive/forwardInPerSec, strafeInPerSec, turnDegPerSec | How fast did the chassis move in its own frame? |
 | Battery/volts, estimatedAmps | Did a dip in the shared supply coincide with a slower mechanism? |
+| Flywheel/measuredTicksPerSec, ticksPerSec | Compare encoder feedback with actual simulated shaft speed. |
 | Flywheel/lutTicksPerSec, ticksPerSec, power, ready | How did the wheel track the shooting table and recover? The LUT signal excludes manual overrides. |
 | Intake/rollerFraction, rampFraction, rampDown, leftServo, rightServo | Did both ramp commands lower the mechanism before pickup? |
 | Field/contact, remaining | Which pickup zone was available and how many pieces remained? |
 | Lights/color, Lights/position | Which PWM color did the robot command for both front floodlights? |
 | Drive/wheelRadians | Which way did each wheel spin in front left, front right, back left, back right order? |
 | Storage/withMouth, Physics/mouth, Intake/jammed, Intake/jams | Are pieces waiting outside the queue or stalled at the entrance? How often has it jammed? |
-| Physics/redHiveStuck, blueHiveStuck, hiveFrameSwayMm | Is a hinge bound partway? How far did a hit rock the HIVE frame? |
+| Intake/contacts, peakContacts | How many field balls touched the rollers during this step and at the peak this match? |
+| Physics/redHiveMiscalibrated, blueHiveMiscalibrated | Which hinges have a calibration fault this match? |
+| Physics/redHiveStuck, blueHiveStuck, hiveFrameImpulseNs | Is a loaded hinge still at its stop? How hard did the chassis strike the support? |
+| Physics/hiveFrameYawDegrees, flowerPoses | Twist of the shared support and four flower poses in field coordinates |
+| Physics/wallFlexMm | Maximum current panel displacement in millimetres across all four sides |
 | Physics/wheelsSlipping, contact, pushNewtons | Did the wheels break loose while pushing or reversing? |
 | Score/Blue/projectedPoints, Score/Red/projectedPoints | What is the estimated score if this period ends now? See [Level 3 assumptions](LEVEL3.md). |
 | Battery/volts, Vision/scenario, Scenario | What output and simulation conditions accompanied the event? |
@@ -182,6 +203,8 @@ Pass `-Dbiobuzz.NAME=VALUE` after the command. Launch options `auto`, `seconds` 
 | pickupSeconds | 1.5 | Time for four with uninterrupted contact at full roller speed. Spin-up from rest adds time. |
 | burst | 3 | Practice sequence 1–5. Default uses the median first-to-fourth span of 0.87 s plus an estimated 0.175 s first feed. Use 0 for uniform spacing. |
 | feedSeconds | unset | Setting this alone selects uniform spacing, including the first feed. A value of 0.7 gives four feeds in 0.7 s at 2380 ticks/s. |
+| stationRefreshMs | 400 | Voltage and telemetry display interval in ms. Zero refreshes every repaint. |
+| flywheelStepTicksPerSec | 20 | Encoder step in ticks/s. Zero returns the exact simulated speed. |
 | openVolts, batteryOhms | 12.8, 0.065 | Approximate rested voltage and effective resistance under load |
 | volts | unset | Supplying this fixes the battery voltage and disables sag. Try 12 for comparison, 10 or 9.5 for low voltage. |
 | spinUp, shotDropRpm | 2, 40 | Approximate time to 1400 ticks/s at full power at 12 V, and motor RPM lost per feed at the reference 3,000 RPM |
@@ -193,14 +216,22 @@ Pass `-Dbiobuzz.NAME=VALUE` after the command. Launch options `auto`, `seconds` 
 | flywheelHoldPower | 0.70 | Power that holds 1400 ticks/s at 12.5 V |
 | funnelFriction | 0.6 | Ball friction in the funnel, which decides how nearly level a pair must be to jam. 0 disables. |
 | floorBounce, rollDecel | 0.50, 0.22 | Share of speed kept in a floor bounce, and rolling slowdown in m/s² |
-| hiveStuckPercent | 5 | Chance that a HIVE tip binds partway. Repeats with shotSeed. |
+| hiveStuckPercent, hiveExtraTorqueNm | 5, 0.13 | Chance per hinge per match in percent, and extra breakaway moment in N m. Set 100 to test both. |
+| chassisRestitution | 0.44 | Chassis rebound on impact. Raise to get more recoil. |
+| frameSpring, flowerSpring | 8500, 950 | Support and flower bracket stiffness in N m/rad. Lower increases motion. Zero locks that joint. The flower base always follows its panel. |
+| wallSpring | 6000 | Stiffness per seam, N/m. Lower for softer walls. Zero selects a rigid perimeter. |
+| robotMassKg | 14.5 | Chassis mass for drive acceleration, yaw inertia and impact forces |
+| intakeRow | 0 | 1–4 moves that many sideline balls to a row at field X = 1 m, centered on Y = −1 m. Approach facing +X. Zero restores normal staging. |
+| intakeGripMs | 45 | Minimum uninterrupted grip time at full power before collection |
+| funnelNeckMm, funnelAngleDegrees | 80, 52 | Width between guides and each guide’s angle from forward |
+| mouthExposureMm | 8 | How much of a single waiting ball projects past the front edge |
 | encoderSlipDegrees, slipAfterDegrees | 0, 180 | Signed encoder offset and travel threshold, in degrees |
 | driveForward, driveStrafe, driveAccel | 80, 61, 260 | Forward and strafe speeds in inches/s at 12 V and acceleration in inches/s² |
 | driveTurn, driveTurnAccel | 330, 750 | Angular speed in degrees/s and angular acceleration in degrees/s² |
 | rampDownSeconds, rampUpSeconds | 1.05, 0.95 | Full travel times in seconds |
 | missingHall | false | Set true to disconnect the simulated Hall switch. |
 | driveTurnBrake | 16 | Extra yaw damping in inverse seconds when the demanded speed drops. |
-| jamOnPickup, jamClearSeconds | 0, 0.15 | Pick a one-time stall by pickup number and set the required reverse duration. |
+| jamOnPickup, jamClearSeconds | 0, 0.15 | Optionally force a jam on a numbered pickup with a simultaneous pair. Single and sequential arrivals remain free. Set the sustained reverse time in seconds. |
 | physics | BRIDGE | Runs the physics helper. SCRIPTED uses the original pickup zones and flight arcs. |
 | cameraFrames, cameraFps | true, 20 | Draw camera pictures (needs physics=BRIDGE), and how many per second. |
 | limelightForward/Left/Up/Yaw/Pitch | -0.045, 0, 0.40, 0, 30 | Limelight mount in metres and degrees from the turret pivot (height from the floor). It turns with the turret. |
@@ -210,7 +241,7 @@ Pass `-Dbiobuzz.NAME=VALUE` after the command. Launch options `auto`, `seconds` 
 
 The two IDE configurations and the shell launcher apply `sim.init.gradle`. It selects simulator tests and redirects build products to `BioBuzzSim/build`. Standard builds, competition sources and the existing SimTest stay separate. No deploy task runs. CAD, video, build products and logs are ignored locally. The shell command `./BioBuzzSim/run auto` can also stream with `-Dbiobuzz.stream=true`.
 
-By default test and live use the working competition code, excluding the team's diagnostic tests and tuners. Auto and tune compile just the current Auto, robot and Pedro paths. An optional scope flag must immediately follow the command.
+Live and the BioBuzz Sim button compile the full working tree. The default test command excludes tests and tuners from TeamCode. Use `./BioBuzzSim/run test --full` to include them. Auto and tune compile just the current Auto, robot and Pedro paths. An optional scope flag must immediately follow the command.
 
 - `--auto-only` also excludes TeleOp while it is under development. The two TeleOp tests are skipped.
 - `--full` includes diagnostic and tuning OpModes and requires those Java files to compile.
@@ -218,10 +249,10 @@ By default test and live use the working competition code, excluding the team's 
 
 ## Extending the model
 
-- `Rig` registers hardware, preserves the shared turret encoder port and connects FTCodeSim's update/reset lifecycle. `Session` provides the SDK stop callback. `SimSession` isolates access to FTCodeSim's package-private live OpMode.
+- `Rig` registers hardware, preserves the shared turret encoder port and connects FTCodeSim's update/reset lifecycle. `Session` provides the SDK stop callback. `SimSession` isolates access to FTCodeSim's package-private OpMode registry. The desktop view, controller input, telemetry and handoff logic live in `src/biobuzz/station`.
 - `Scenario` validates the inputs. `Drive`, `Battery`, `TurretAxis` and `MechanismMotor` describe the hardware. `FeedTiming` and `PollenFlow` handle transport.
 - `PollenField` owns finite pickup zones. Source indices 0–3 are north, east, south and west flowers. 4–5 are southwest and northeast gardens. -1 means no available source, 6 is the bench. Flowers require a deployed ramp. Each field keeps a `PollenScene` for display across Auto and TeleOp. Flight does not change physical inventory once a piece has crossed the beam.
-- `Signals` observes controller fields by type after initialization and publishes native PsiKit outputs. `MechanismPoses` supplies all 23 transforms. `MatchScore` reads the physical pieces and HIVE counters in BRIDGE mode.
+- `Signals` observes controller fields by type after initialization and publishes native PsiKit outputs. `MechanismPoses` supplies all 42 transforms. `MatchScore` reads the physical pieces and HIVE counters in BRIDGE mode.
 
 See [measurements and assumptions](CALIBRATION.md) for the inputs behind these choices.
 
@@ -236,6 +267,6 @@ BioBuzzSim/build/cad-env/bin/python BioBuzzSim/assets/build_robot.py
 python3 BioBuzzSim/assets/package_robot.py
 ```
 
-The output directory is `BioBuzzSim/build/assets/Robot_SFRBioBuzzSim`. On another Mac, copy this entire folder into the folder shown by **AdvantageScope → Show Assets Folder**. Preserve any unrelated models. The generated preset and original window snapshot stay local and are ignored by Git. Use `python3 BioBuzzSim/assets/layout.py` to generate preset files from the saved macOS layout when it already has a Mecanum source in the BioBuzz 3D field. This script writes only in `BioBuzzSim/AdvantageScope/`.
+The base robot has 23 components. After repackaging, run `python3 BioBuzzSim/assets/build_field.py --install` to add both hive components and the matching field override on this Mac. Restart AdvantageScope. The generator also accepts `--stock` and `--user-assets` paths. Leave the saved layout in place.
 
 For the native file formats see [AdvantageScope custom assets](https://docs.advantagescope.org/more-features/custom-assets/) and [3D Field components and game pieces](https://docs.advantagescope.org/tab-reference/3d-field/).

@@ -28,12 +28,24 @@ final class CameraFeed implements AutoCloseable {
     /** Immutable world state for one picture. Built on the sim thread, serialised on the camera thread. */
     static final class Snapshot {
         final double t, x, y, heading, turretYaw, redAngle, blueAngle;
+        final double[][] walls;
+        final double frameYaw;
+        final Pose3d[] flowers;
         final Pose3d[] pollen, redNectar, blueNectar;
         final List<PhysicsBridge.Tag> tags; // null: let the camera helper derive them
         final long nanos = System.nanoTime();
 
         Snapshot(double t, double x, double y, double heading, double turretYaw, Pose3d[] pollen, Pose3d[] redNectar,
                  Pose3d[] blueNectar, double redAngle, double blueAngle, List<PhysicsBridge.Tag> tags) {
+            this(t, x, y, heading, turretYaw, pollen, redNectar, blueNectar, redAngle, blueAngle, tags, new double[0][], 0, new Pose3d[0]);
+        }
+
+        Snapshot(double t, double x, double y, double heading, double turretYaw, Pose3d[] pollen, Pose3d[] redNectar,
+                 Pose3d[] blueNectar, double redAngle, double blueAngle, List<PhysicsBridge.Tag> tags, double[][] walls,
+                 double frameYaw, Pose3d[] flowers) {
+            this.frameYaw = frameYaw;
+            this.flowers = flowers;
+            this.walls = walls;
             this.t = t;
             this.x = x;
             this.y = y;
@@ -179,7 +191,22 @@ final class CameraFeed implements AutoCloseable {
                 .append("},\"pollen\":").append(points(s.pollen)).append(",\"redNectar\":").append(points(s.redNectar))
                 .append(",\"blueNectar\":").append(points(s.blueNectar)).append(",\"hives\":{\"red\":{\"angle\":")
                 .append(Json.num(s.redAngle)).append("},\"blue\":{\"angle\":").append(Json.num(s.blueAngle))
-                .append("}}");
+                .append("}},\"frameYaw\":").append(Json.num(s.frameYaw)).append(",\"flowers\":[");
+        for (int i=0; i<s.flowers.length; i++) {
+            if (i>0) b.append(',');
+            Pose3d p=s.flowers[i];
+            org.psilynx.psikit.core.wpi.math.Quaternion q=p.getRotation().getQuaternion();
+            b.append('[').append(Json.num(p.getX())).append(',').append(Json.num(p.getY())).append(',')
+                    .append(Json.num(p.getZ())).append(',').append(Json.num(q.getW())).append(',')
+                    .append(Json.num(q.getX())).append(',').append(Json.num(q.getY())).append(',')
+                    .append(Json.num(q.getZ())).append(']');
+        }
+        b.append("],\"walls\":[");
+        for (int i=0; i<s.walls.length; i++) {
+            if (i>0) b.append(',');
+            b.append(vector(s.walls[i]));
+        }
+        b.append(']');
         // No tag list: the camera helper places them from the HIVE angles itself.
         if (s.tags != null) b.append(",\"tags\":[");
         for (int i = 0; s.tags != null && i < s.tags.size(); i++) {

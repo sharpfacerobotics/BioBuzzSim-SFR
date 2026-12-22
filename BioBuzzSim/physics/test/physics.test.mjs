@@ -31,10 +31,16 @@ test('the robot driven into a wall stops there and reports contact and push', as
 
 test('the robot follows a commanded velocity in open field', async () => {
   const sim = await makeSim('none', {x: -1.5, y: -1.2}); // clear of HIVE frames and FLOWERs
-  const reply = run(sim, 100, {drive: {vx: 0.4, vy: 0.2, omega: 0.5}});
+  const command = {drive: {vx: 0.4, vy: 0.2, omega: 0.5}};
+  // Translation and yaw share traction during spin-up. Check the initial
+  // acceleration and then integrate exactly one second at steady speed.
+  const start = run(sim, 10, command).robot;
+  assert.ok(start.heading > 0 && start.heading < .05);
+  assert.equal(start.slipping, false);
+  const reply = run(sim, 100, command);
   assert.ok(Math.abs(reply.robot.vx - 0.4) < 0.01 && Math.abs(reply.robot.vy - 0.2) < 0.01);
   assert.ok(Math.abs(reply.robot.omega - 0.5) < 0.01);
-  assert.ok(Math.abs(reply.robot.heading - 0.5) < 0.02, `heading ${reply.robot.heading}`);
+  assert.ok(Math.abs(reply.robot.heading - start.heading - 0.5) < .001, `heading ${reply.robot.heading}`);
   sim.dispose();
 });
 

@@ -130,6 +130,23 @@ public class MechanismsTest {
         assertEquals(-RobotConfig.MIN_TURRET_TICKS, hw.turretEncoder.getCurrentPosition(), 1);
     }
 
+    @Test public void flywheelEncoderMeasuresInStepsButTheWheelSpinsContinuously() {
+        MechanismMotor.Flywheel motor = new Rig(scenario()).flywheel;
+        motor.speed = 1489;
+        assertEquals(1480, motor.getVelocity(), 0);
+        double launch = motor.launchSpeed();
+        motor.speed = 1491;
+        assertEquals(1500, motor.getVelocity(), 0);
+        assertEquals(launch * 1491 / 1489, motor.launchSpeed(), 1e-9);
+        motor.speed = 1511;
+        assertEquals(1520, motor.getVelocity(), 0);
+        motor.speed = -1511;
+        assertEquals(-1520, motor.getVelocity(), 0);
+        motor = new Rig(scenario("flywheelStepTicksPerSec", "0")).flywheel;
+        motor.speed = 1491.25;
+        assertEquals(1491.25, motor.getVelocity(), 0);
+    }
+
     @Test public void realLauncherAndTriggerReachReadinessAndRecover() {
         Rig rig = new Rig(scenario("preload", "4"));
         RobotHardware hw = new RobotHardware();
@@ -145,11 +162,12 @@ public class MechanismsTest {
         assertFalse(trigger.fire(true, false));
         assertFalse(trigger.fire(false, true));
         assertTrue(trigger.fire(true, true));
-        double before = rig.flywheel.getVelocity();
+        double before = rig.flywheel.speed;
         for (int i = 0; i < 18; i++) stepRollers(rig);
         assertEquals(4, rig.flow.count);
         for (int i = 0; i < 5; i++) stepRollers(rig);
-        assertEquals(before * 40 / 3000, before - hw.launchMotorPollen.getVelocity(), .01);
+        assertEquals(before * 40 / 3000, before - rig.flywheel.speed, .01);
+        assertEquals(0, hw.launchMotorPollen.getVelocity() % 20, 0);
         assertEquals(3, rig.flow.count);
         trigger.stopFiring();
         for (int i = 0; i < 50; i++) {

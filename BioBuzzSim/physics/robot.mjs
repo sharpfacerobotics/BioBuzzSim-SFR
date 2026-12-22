@@ -18,7 +18,7 @@ const BUMPER_FRICTION = 0.2; // assumption: plastic/aluminium chassis sliding on
  * @property {any} body
  * @property {any} collider   the box that structures touch, carries the mass
  * @property {number} maxForce   N, static grip limit
- * @property {number} maxTorque  N m
+ * @property {boolean[]} wheelSlip  per-wheel static or sliding grip
  * @property {number} yawInertia kg m^2
  * @property {boolean} slipping  wheels have broken loose, kinetic grip only
  * @property {boolean} contact   touched a structure during the last step
@@ -38,14 +38,13 @@ export function buildRobot(ctx, config) {
     .setRotation(quatAxisAngle(Z_AXIS, config.heading)).enabledTranslations(true, true, false)
     .enabledRotations(false, false, true).setGravityScale(0).setCanSleep(false));
   const collider = world.createCollider(R.ColliderDesc.cuboid(length / 2, width / 2, height / 2)
-    .setMass(mass).setFriction(BUMPER_FRICTION).setRestitution(BOUNCE.recoil).setRestitutionCombineRule(R.CoefficientCombineRule.Min).setCollisionGroups(GROUP_ROBOT), body);
+    .setMass(mass).setFriction(BUMPER_FRICTION).setRestitution(ctx.tuning.chassisRestitution).setRestitutionCombineRule(R.CoefficientCombineRule.Min).setCollisionGroups(GROUP_ROBOT), body);
   world.createCollider(R.ColliderDesc.cuboid(length / 2, width / 2, height / 2).setDensity(0).setFriction(BUMPER_FRICTION)
     .setRestitution(BOUNCE.robot).setRestitutionCombineRule(R.CoefficientCombineRule.Min).setCollisionGroups(GROUP_ROBOT_SKIN), body);
   const maxForce = GRIP.static * mass * -GRAVITY;
   return {
     config, body, collider, maxForce,
-    // Four corner wheels each give a quarter of the force at the half diagonal (assumption).
-    maxTorque: maxForce * Math.hypot(length, width) / 2,
+    wheelSlip: [false, false, false, false],
     yawInertia: mass * (length * length + width * width) / 12,
     slipping: false, contact: false, push: 0,
   };
@@ -94,38 +93,53 @@ export function placeRobot(ctx, robot, at) {
   robot.body.setLinvel({x: 0, y: 0, z: 0}, true);
   robot.body.setAngvel({x: 0, y: 0, z: 0}, true);
   robot.slipping = false;
+  robot.wheelSlip.fill(false);
   return {x: pos.x, y: pos.y};
 }
 
-const clip = (value, limit) => Math.max(-limit, Math.min(limit, value));
-
 /**
- * Drive impulse for one substep: close the gap to the commanded velocity, limited by the wheels' grip.
- * @param {Robot} robot @param {{vx:number,vy:number,omega:number}} drive @param {number} h
+ * Split the required planar impulse and yaw moment among four wheel patches.
+ * Allocate grip once per wheel so turning consumes some of the same traction
+ * as translation. Equal normal loads and isotropic tile friction are estimates.
+ * @param {Robot} robot @param {{vx:number,vy:number,omega:number}} drive
+ * @param {number} h substep seconds @param {number} remaining time to reach the host command
  */
-export function applyDrive(robot, drive, h) {
-  const {body, config, maxForce, maxTorque, yawInertia} = robot;
-  const v = body.linvel();
-  let jx = config.mass * (drive.vx - v.x), jy = config.mass * (drive.vy - v.y);
-  const j = Math.hypot(jx, jy), kinetic = GRIP.kinetic / GRIP.static;
-  // Static grip holds up to its limit. Once broken, the wheels slide until less than the kinetic grip is asked for.
-  robot.slipping = j > maxForce * h * (robot.slipping ? kinetic : 1);
-  const limit = maxForce * h * (robot.slipping ? kinetic : 1);
-  if (j > limit) { jx *= limit / j; jy *= limit / j; }
-  body.applyImpulse({x: jx, y: jy, z: 0}, true);
-  const jw = clip(yawInertia * (drive.omega - body.angvel().z), maxTorque * h);
-  body.applyTorqueImpulse({x: 0, y: 0, z: jw}, true);
+export function applyDrive(robot, drive, h, remaining = h) {
+  const {body, config, maxForce, yawInertia, wheelSlip} = robot;
+  const v = body.linvel(), fraction = h / remaining / 4;
+  const jx = config.mass * (drive.vx - v.x) * fraction;
+  const jy = config.mass * (drive.vy - v.y) * fraction;
+  // Wheel centers from the AdvantageScope assembly, scaled with the chassis.
+  const halfX = .1278 * config.length / .4064, halfY = .1552 * config.width / .4064;
+  const turn = yawInertia * (drive.omega - body.angvel().z) * fraction / (halfX*halfX + halfY*halfY);
+  const heading = yawOf(body.rotation()), c = Math.cos(heading), s = Math.sin(heading);
+  const grip = maxForce * h / 4, kinetic = grip * GRIP.kinetic / GRIP.static;
+  let totalX = 0, totalY = 0, torque = 0;
+  for (let i = 0; i < 4; i++) {
+    const x = i < 2 ? halfX : -halfX, y = i % 2 ? -halfY : halfY;
+    const rx = c*x - s*y, ry = s*x + c*y;
+    const fx = jx - turn*ry, fy = jy + turn*rx;
+    const demand = Math.hypot(fx, fy);
+    wheelSlip[i] = demand > (wheelSlip[i] ? kinetic : grip);
+    const scale = wheelSlip[i] ? kinetic / demand : 1;
+    totalX += fx*scale;
+    totalY += fy*scale;
+    torque += (rx*fy - ry*fx)*scale;
+  }
+  robot.slipping = wheelSlip.some(Boolean);
+  body.applyImpulse({x: totalX, y: totalY, z: 0}, true);
+  body.applyTorqueImpulse({x: 0, y: 0, z: torque}, true);
 }
 
 /**
  * After a substep: did the box touch a fixed structure, how hard (N) is it pressed, and how hard does
- * it push the HIVE frame along X, the direction its arms swing? The push on the frame is the momentum the robot
+ * it push the HIVE frame in the plane of the field? The push on the frame is the momentum the robot
  * lost: the engine's own contact impulses spike when a hit spreads over several bars.
  * @param {import('./field.mjs').Ctx} ctx @param {Robot} robot @param {number} h
- * @param {number} vxBefore field X velocity just before the substep
- * @returns {{contact:boolean, force:number, frameX:number}}
+ * @param {{x:number,y:number}} before field velocity just before the substep
+ * @returns {{contact:boolean, force:number, frameX:number, frameY:number}}
  */
-export function measureContact(ctx, robot, h, vxBefore) {
+export function measureContact(ctx, robot, h, before) {
   let contact = false, impulse = 0, onFrame = false;
   ctx.world.contactPairsWith(robot.collider, (other) => {
     if (!ctx.structures.has(other.handle)) return;
@@ -137,7 +151,8 @@ export function measureContact(ctx, robot, h, vxBefore) {
       }
     });
   });
-  return {contact, force: impulse / h, frameX: onFrame ? robot.config.mass * (vxBefore - robot.body.linvel().x) / h : 0};
+  const after=robot.body.linvel(), factor=onFrame ? robot.config.mass/h : 0;
+  return {contact, force: impulse/h, frameX: factor*(before.x-after.x), frameY: factor*(before.y-after.y)};
 }
 
 /** Reply fields. @param {Robot} robot */

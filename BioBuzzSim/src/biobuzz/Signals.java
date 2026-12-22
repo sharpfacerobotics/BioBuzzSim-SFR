@@ -75,6 +75,10 @@ final class Signals {
     void logComponents(Rig r) {
         Logger.recordOutput("BioBuzz/3D/Components", Pose3d.struct, MechanismPoses.sample(r));
         if (r.physics != null) {
+            out("Physics/hiveFrameImpulseNs", r.physics.frameImpulse);
+            out("Physics/hiveFrameYawDegrees", Math.toDegrees(r.physics.frameYaw));
+            Logger.recordOutput("BioBuzz/Physics/flowerPoses", r.physics.flowers);
+            out("Physics/wallFlexMm", r.physics.maxWallFlexMm);
             out("Physics/redHiveDegrees", Math.toDegrees(r.physics.redAngle));
             out("Physics/blueHiveDegrees", Math.toDegrees(r.physics.blueAngle));
         }
@@ -104,9 +108,20 @@ final class Signals {
         out("Scenario/turretDeadband", r.scenario.turretDeadband);
         out("Scenario/turretStatic", r.scenario.turretStatic);
         out("Scenario/flywheelHoldPower", r.scenario.flywheelHoldPower);
+        out("Scenario/stationRefreshMs", r.scenario.stationRefreshMs);
+        out("Scenario/flywheelStepTicksPerSec", r.scenario.flywheelStepTicksPerSec);
         out("Scenario/funnelFriction", r.scenario.funnelFriction);
         out("Scenario/floorBounce", r.scenario.floorBounce);
         out("Scenario/rollDecel", r.scenario.rollDecel);
+        out("Scenario/hiveExtraTorqueNm", r.scenario.hiveExtraTorqueNm);
+        out("Scenario/funnelNeckMm", r.scenario.funnelNeckMm);
+        out("Scenario/funnelAngleDegrees", r.scenario.funnelAngleDegrees);
+        out("Scenario/mouthExposureMm", r.scenario.mouthExposureMm);
+        out("Scenario/wallSpring", r.scenario.wallSpring);
+        out("Scenario/frameSpring", r.scenario.frameSpring);
+        out("Scenario/flowerSpring", r.scenario.flowerSpring);
+        out("Scenario/chassisRestitution", r.scenario.chassisRestitution);
+        out("Scenario/robotMassKg", r.scenario.robotMassKg);
         out("Scenario/hiveStuckPercent", r.scenario.hiveStuckPercent);
         out("Scenario/encoderSlipDegrees", r.scenario.encoderSlipDegrees);
         out("Scenario/slipAfterDegrees", r.scenario.slipAfterDegrees);
@@ -164,7 +179,8 @@ final class Signals {
         out("Trigger/lastExitSpeedScale", flow.shots.speedScale);
         out("Trigger/lastFeedDelaySeconds", flow.shots.lastDelay);
         out("Trigger/lastExitMetersPerSec", lastExitSpeed);
-        out("Flywheel/ticksPerSec", r.flywheel.getVelocity());
+        out("Flywheel/ticksPerSec", r.flywheel.speed);
+        out("Flywheel/measuredTicksPerSec", r.flywheel.getVelocity());
         out("Flywheel/power", r.flywheel.getPower());
         double[] v = ShooterConfig.pollenElementVelocity;
         out("Flywheel/lutTicksPerSec", Math.hypot(v[0], v[1]));
@@ -180,6 +196,9 @@ final class Signals {
         int waiting = r.physics == null ? 0 : r.physics.mouth.size();
         out("Storage/withMouth", flow.count + waiting);
         Logger.recordOutput("BioBuzz/Intake/jammed", flow.jammed);
+        out("Intake/contacts", r.physics == null ? 0 : r.physics.intakeContacts);
+        out("Intake/peakContacts", r.physics == null ? 0 : r.physics.peakContacts);
+        out("Scenario/intakeRow", r.scenario.intakeRow);
         out("Intake/jams", flow.jams);
         out("Scenario/jamOnPickup", r.scenario.jamOnPickup);
         if (storage != null) out("Storage/reported", storage.getAmt());
@@ -218,7 +237,8 @@ final class Signals {
         Logger.recordOutput("BioBuzz/Physics/redHiveStuck", w.redStuck);
         Logger.recordOutput("BioBuzz/Physics/blueHiveStuck", w.blueStuck);
         Logger.recordOutput("BioBuzz/Physics/wheelsSlipping", w.slipping);
-        out("Physics/hiveFrameSwayMm", w.swayMm);
+        Logger.recordOutput("BioBuzz/Physics/redHiveMiscalibrated", w.redMiscalibrated);
+        Logger.recordOutput("BioBuzz/Physics/blueHiveMiscalibrated", w.blueMiscalibrated);
         out("Physics/redTips", w.redTips);
         out("Physics/blueTips", w.blueTips);
         Logger.recordOutput("BioBuzz/Physics/contact", w.contact);

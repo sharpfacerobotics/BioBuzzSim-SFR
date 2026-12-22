@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import {loadRapier, Simulation} from '../sim.mjs';
 import {handleLine} from '../protocol.mjs';
 import {spawnPiece} from '../pieces.mjs';
-import {cellFrames, cellToField} from '../shapes.mjs';
+import {rotate} from '../geometry.mjs';
+import {cellFrames, cellToField, tagPoses} from '../shapes.mjs';
 import {FLOWER, FLOWERS, GRIP, HIVE, POLLEN_RADIUS, ROBOT_DEFAULTS} from '../constants.mjs';
 import {loadCell, makeSim, run, step} from './helpers.mjs';
 
@@ -14,6 +15,72 @@ async function tuned(tuning, robot = {x: 1.2, y: 1.2}) {
   sim.init({...ROBOT_DEFAULTS, ...robot}, 'none', 0, tuning);
   return sim;
 }
+
+test('a side hit turns the support and both tag sets, then the frame springs back', async () => {
+  for (const tuning of [{}, {frameSpring:0}]) {
+    const sim = await tuned(tuning, {x:-.456, y:0});
+    let peak = 0, impulse = 0;
+    for (let i=0; i<70; i++) {
+      const r = step(sim, {drive:{vx:0, vy:-2, omega:0}});
+      impulse = Math.max(impulse, r.frameImpulse);
+      if (Math.abs(r.frameYaw) <= peak) continue;
+      peak = Math.abs(r.frameYaw);
+      for (const side of ['blue','red']) {
+        for (const tag of tagPoses(side, r.hives[side].angle, r.frameYaw)) {
+          const actual = r.tags.find(t => t.id === tag.id);
+          for (const key of ['c','n','u']) {
+            assert.ok(tag[key].every((v,j) => Math.abs(v-actual[key][j]) < .00025));
+          }
+        }
+      }
+    }
+    assert.ok(impulse > 7, 'side impact registered');
+    if (tuning.frameSpring === 0) assert.equal(peak,0);
+    else assert.ok(peak > .01 && peak < .07, 'frame twists a few degrees');
+    const end = run(sim, 140, {drive:{vx:0,vy:0,omega:0}});
+    assert.ok(Math.abs(end.frameYaw) < .001);
+    assert.ok(Math.abs(end.hives.red.angle) < .02);
+    sim.dispose();
+  }
+});
+
+test('each FLOWER loads its own wall, leans under impact and recovers', async () => {
+  for (const [i,f] of FLOWERS.entries()) {
+    const [dx,dy] = f.open;
+    const sim = await makeSim('none', {x:f.x+.73*dx, y:f.y+.73*dy});
+    let travel = 0, tilt = 0;
+    for (let j=0;j<85;j++) {
+      const r = step(sim, {drive:{vx:-2*dx,vy:-2*dy,omega:0}});
+      const [x,y,z,w,qx,qy] = r.flowers[i];
+      const [wx,wy] = r.walls[[1,10,7,4][i]];
+      assert.ok(Math.hypot(x-f.x-wx,y-f.y-wy,z) < .001, 'base stays attached');
+      travel = Math.max(travel, -dx*wx-dy*wy);
+      tilt = Math.max(tilt, 2*Math.hypot(qx,qy));
+    }
+    assert.ok(travel > .015 && travel < .09, 'wall travels under a direct flower hit');
+    assert.ok(tilt > .005 && tilt < .15, 'top ring leans');
+    const [x,y,z,w,qx,qy] = run(sim, 110, {drive:{vx:0,vy:0,omega:0}}).flowers[i];
+    assert.ok(Math.hypot(x-f.x,y-f.y,z) < .002);
+    assert.ok(Math.hypot(qx,qy) < .002);
+    sim.dispose();
+  }
+});
+
+test('a wall hit away from the FLOWER still carries the bracket, including a locked one', async () => {
+  for (const tuning of [{}, {flowerSpring:0}, {wallSpring:0,flowerSpring:0}]) {
+    const sim = await tuned(tuning, {x:1,y:0});
+    let peak = 0;
+    for (let i=0;i<75;i++) {
+      const r = step(sim, {drive:{vx:2,vy:0,omega:0}});
+      const [x,y,z,w,qx,qy,qz] = r.flowers[2];
+      assert.ok(Math.abs(x-FLOWERS[2].x-r.walls[7][0]) < .001);
+      if (tuning.flowerSpring === 0) assert.ok(Math.hypot(qx,qy,qz) < .001);
+      peak = Math.max(peak,x-FLOWERS[2].x);
+    }
+    assert.ok(tuning.wallSpring === 0 ? peak < .001 : peak > .02);
+    sim.dispose();
+  }
+});
 
 test('a POLLEN bounces back off the chassis', async () => {
   const sim = await makeSim('none', {x: 0, y: 1.3, heading: 0});
@@ -24,14 +91,14 @@ test('a POLLEN bounces back off the chassis', async () => {
   sim.dispose();
 });
 
-test('the chassis recoils from a wall a little, then presses against it', async () => {
+test('visible chassis recoil from a flexible wall settles into a sustained push', async () => {
   const sim = await makeSim('none', {x: 0.9, y: 0, heading: 0});
   let back = 0, reply;
   for (let i = 0; i < 150; i++) {
     reply = step(sim, {drive: {vx: 1.5, vy: 0, omega: 0}});
     back = Math.min(back, reply.robot.vx);
   }
-  assert.ok(back < -0.04 && back > -0.3, `recoil ${back} m/s`);
+  assert.ok(back < -.25 && back > -.85, `recoil ${back} m/s`);
   assert.equal(reply.robot.contact, true);
   assert.ok(Math.abs(reply.robot.vx) < 0.05);
   sim.dispose();
@@ -62,18 +129,23 @@ async function ram(speed, pollen) {
   const y = -HIVE.frameWidth / 2, sim = await makeSim('none', {x: -1.2, y, heading: 0});
   loadCell(sim, 'red', 0, pollen);
   run(sim, 200);
-  let sway = 0, reply;
+  let swing = 0, reply;
   for (let i = 0; i < 300; i++) {
     reply = step(sim, {drive: {vx: speed, vy: 0, omega: 0}});
-    sway = Math.max(sway, reply.swayMm);
+    swing = Math.max(swing,Math.abs(reply.hives.red.angle));
+    for (const hive of sim.ctx.hives) {
+      const p = hive.body.translation();
+      const bearing=rotate(hive.anchor.rotation(),hive.pivot);
+      assert.ok(Math.hypot(p.x-bearing.x,p.y-bearing.y,p.z-bearing.z)<.001);
+    }
   }
   sim.dispose();
-  return {sway, reply};
+  return {swing, reply};
 }
 
 test('ramming the HIVE frame rocks it: a hard hit tips a nearly full HIVE, a gentle one does not', async () => {
   const gentle = await ram(0.3, 7), hard = await ram(2, 7), empty = await ram(2, 0);
-  assert.ok(gentle.sway > 0 && hard.sway > 2 * gentle.sway, `${gentle.sway} mm, ${hard.sway} mm`);
+  assert.ok(gentle.swing > 0 && hard.swing > 2 * gentle.swing, `${gentle.swing} rad, ${hard.swing} rad`);
   assert.equal(gentle.reply.hives.red.state, 'rest');
   assert.equal(hard.reply.scored.red.tips, 1);
   assert.equal(empty.reply.hives.red.state, 'rest', 'an empty HIVE stays put');
@@ -122,25 +194,60 @@ test('a faster POLLEN kicks the HIVE harder', async () => {
   assert.ok(kicks[1] > 1.3 * kicks[0], `${kicks} rad`);
 });
 
-test('a bound hinge stops partway, holds its load, and a jolt frees it', async () => {
-  const sim = await tuned({hiveStuckPercent: 100, seed: 5}, {x: -1.2, y: -HIVE.frameWidth / 2});
+test('miscalibration holds a normal tipping load at the stop until the driver hits the frame', async () => {
+  for (const [side, sign, nectar, pollen] of [['red', 1, 0, 8], ['blue', -1, 3, 3]]) {
+    const sim = await tuned({hiveStuckPercent: 100, seed: 5}, {x: -sign*1.2, y: -sign*HIVE.frameWidth/2});
+    loadCell(sim, side, nectar, pollen);
+    const held = run(sim, 400);
+    assert.equal(held.hives[side].miscalibrated, true);
+    assert.equal(held.hives[side].stuck, true);
+    assert.ok(Math.abs(held.hives[side].angle) < .005);
+    assert.equal(held.scored[side].tips, 0);
+    let swinging = false, arrived = false, result;
+    for (let i=0; i<400; i++) {
+      result = step(sim, {drive: {vx: sign*2, vy: 0, omega: 0}});
+      const arm = result.hives[side];
+      const progress = Math.abs(arm.angle) / (Math.PI/3);
+      // The rim can rebound a degree or two after the first arrival. A
+      // rebound cannot erase a completed tip or score a second one.
+      if (progress >= .99) arrived = true;
+      if (arrived) {
+        assert.ok(progress > .95, 'settles at the opposite stop');
+        assert.equal(result.scored[side].tips, 1);
+      } else if (progress > .1 && progress < .98) {
+        swinging = true;
+        assert.equal(arm.stuck, false);
+        assert.equal(result.scored[side].tips, 0);
+      }
+    }
+    assert.ok(swinging, side);
+    assert.equal(result.hives[side].state, 'tipped');
+    assert.equal(result.scored[side].tips, 1);
+    assert.ok(Math.abs(Math.abs(result.hives[side].angle) - Math.PI / 3) < .04);
+    sim.dispose();
+  }
+});
+
+test('sustained extra weight can overcome a miscalibrated stop without a hit', async () => {
+  const sim = await tuned({hiveStuckPercent: 100});
   loadCell(sim, 'red', 0, 10);
-  const held = run(sim, 400).hives.red;
-  assert.equal(held.stuck, true);
-  const part = Math.abs(held.angle) / (Math.PI / 3);
-  assert.ok(part > 0.28 && part < 0.72, `bound at ${part} of the tip`);
-  assert.ok(Math.abs(run(sim, 200).hives.red.angle - held.angle) < 0.01, 'does not creep');
-  const after = run(sim, 400, {drive: {vx: 2, vy: 0, omega: 0}}).hives.red;
-  assert.equal(after.stuck, false);
-  assert.equal(after.state, 'tipped');
-  assert.ok(Math.abs(Math.abs(after.angle) - Math.PI / 3) < 0.04);
+  const result = run(sim, 450);
+  assert.equal(result.hives.red.state, 'tipped');
+  assert.equal(result.scored.red.tips, 1);
+  // Fault is calibration for the entire match, including the opposite stop.
+  loadCell(sim, 'red', 0, 8);
+  const opposite = run(sim, 400);
+  assert.equal(opposite.hives.red.stuck, true);
+  assert.ok(Math.abs(opposite.hives.red.angle + Math.PI/3) < .005);
+  assert.equal(opposite.scored.red.cellPollen, 8);
+  assert.equal(opposite.scored.red.tips, 1);
   sim.dispose();
 });
 
-test('binding is off by default, follows the seed, and happens about as often as asked', async () => {
+test('miscalibration is off by default, follows the seed, and happens about as often as asked', async () => {
   const outcome = async (tuning) => {
     const sim = await tuned(tuning);
-    loadCell(sim, 'red', 0, 10);
+    loadCell(sim, 'red', 0, 8);
     const {stuck, angle} = run(sim, 250).hives.red;
     sim.dispose();
     return {stuck, angle};
@@ -201,4 +308,101 @@ test('floor bounce and rolling settings reach the field and are checked', async 
   assert.equal(handleLine(sim, '{"op":"init","tuning":{"rollDecel":0.4,"seed":3}}').reply.ok, true);
   assert.equal(sim.ctx.tuning.rollDecel, 0.4);
   sim.dispose();
+});
+
+test('off-center flower extraction takes longer at the same stack load', async () => {
+  const times = [];
+  for (const offset of [0, .05, .09]) {
+    const sim = await makeSim('field', {x: stop + .002, y: f.y + offset, heading: Math.PI});
+    run(sim, 30);
+    let n = 1;
+    while (step(sim, {intake}).taken === 0 && n < 100) n++;
+    times.push(n);
+    sim.dispose();
+  }
+  assert.ok(times[0] < times[1] && times[1] < times[2] && times[2] < 100, times.join(','));
+});
+
+test('combined turning and acceleration can break traction at just the outer wheels', async () => {
+  const sim = await makeSim('none', {x:.9, y:.9});
+  const out = step(sim, {drive:{vx:.07, vy:0, omega:.25}});
+  assert.equal(out.robot.slipping, true);
+  assert.equal(sim.ctx.robot.wheelSlip.filter(Boolean).length, 2);
+  assert.ok(out.robot.vx > 0 && out.robot.vx < .07);
+  assert.ok(out.robot.omega > 0 && out.robot.omega < .25);
+  sim.dispose();
+});
+
+test('a fast impact bows a side, rotates its wings and recoils visibly before settling', async () => {
+  for (const [x,y,vx,vy,mid] of [[.8,0,1.5,0,7],[.8,1.05,2,0,7],[-.8,0,-2,0,1],[0,.8,0,2,10],[0,-.8,0,-2,4]]) {
+    const sim = await tuned({}, {x,y});
+    let max = 0, bounce = 0, out, crest;
+    for (let i=0; i<150; i++) {
+      out = step(sim, {drive:{vx,vy,omega:0}});
+      const wall = out.walls[mid], displacement = Math.hypot(wall[0],wall[1]);
+      const distance = vx ? Math.abs(out.robot.x) : Math.abs(out.robot.y);
+      if (displacement > max) { max=displacement; crest=distance; }
+      if (crest) bounce = Math.max(bounce, crest-distance);
+      assert.ok(distance < 1.71);
+    }
+    assert.ok(max>.02 && max<.07, 'wall travel '+max);
+    assert.ok(bounce>.015 && bounce<.13, 'robot recoil '+bounce);
+    assert.equal(out.walls[mid-1][2], -out.walls[mid+1][2]);
+    assert.ok(out.walls[mid-1][2] !== 0);
+    const rest = run(sim,200,{drive:{vx:-vx*.2,vy:-vy*.2,omega:0}});
+    assert.ok(rest.walls.flat().every(v => Math.abs(v)<.001));
+    sim.dispose();
+  }
+});
+
+test('locked perimeter and a soft spring produce different physical collision points', async () => {
+  for (const wallSpring of [0,3000]) {
+    const sim = await tuned({wallSpring},{x:1,y:0});
+    let maxX=0;
+    for (let i=0; i<110; i++) {
+      const out=step(sim, {drive:{vx:1.5,vy:0,omega:0}});
+      maxX=Math.max(maxX,out.robot.x);
+      if (!wallSpring) assert.ok(out.walls.flat().every(v => v===0));
+    }
+    assert.ok(wallSpring ? maxX>1.66 : maxX<1.64);
+    sim.dispose();
+  }
+});
+
+test('a perimeter impact has a visible rise and recovery like the playoff rail', async () => {
+  const sim = await makeSim('none', {x:.7,y:0});
+  try {
+    let start, peak, recovered, travel=0;
+    for(let i=0;i<180;i++) {
+      const r=step(sim,{drive:{vx:2,vy:0,omega:0}});
+      const x=r.walls[7][0];
+      if(start===undefined && x>.001) start=i;
+      if(x>travel) { peak=i; travel=x; }
+      if(travel>.025 && x<.002) { recovered=i; break; }
+    }
+    // Top rail shifted by about eight pixels in the oblique view. Its
+    // displacement in metres is approximate. One step is ten milliseconds.
+    assert.ok(travel>.025 && travel<.060);
+    assert.ok(peak-start>=6 && peak-start<=16);
+    assert.ok(recovered-start>=16 && recovered-start<=35);
+  } finally { sim.dispose(); }
+});
+
+test('a loaded arm takes about two and a half seconds to fall after a moderate bump', async () => {
+  // Qualifier playoff 6, near blue rim from 5.5 to 8.0 s. Exact load and
+  // approach speed are unknown, so use a reference load and a timing range.
+  const sim=await tuned({hiveStuckPercent:100}, {x:1.25,y:HIVE.frameWidth/2});
+  try {
+    loadCell(sim,'blue',0,8);
+    run(sim,300);
+    let hit, halfway, end;
+    for(let i=0;i<450;i++) {
+      const r=step(sim,{drive:{vx:-1,vy:0,omega:0}});
+      if(hit===undefined && r.robot.contact) hit=i;
+      if(halfway===undefined && r.hives.blue.angle>=Math.PI/6) halfway=i;
+      if(r.scored.blue.tips===1) { end=i; break; }
+    }
+    assert.ok(end-hit>=190 && end-hit<=290,'time to tip (ticks) '+(end-hit));
+    assert.ok(halfway-hit > end-halfway);
+  } finally { sim.dispose(); }
 });

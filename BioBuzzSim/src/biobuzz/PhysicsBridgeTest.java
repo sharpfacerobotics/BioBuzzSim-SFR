@@ -131,6 +131,33 @@ public class PhysicsBridgeTest {
         assertEquals(42 - 6, r.drive.pushAmps(1e4), 1e-9);
     }
 
+    @Test public void nominalShotsEnterNearTheMiddleOfTheInclinedOpening() {
+        Assume.assumeTrue(helper().equals(PhysicsBridge.SCRIPT));
+        Rig r = bridged("supply","empty","preload","1","spinRatio",".25");
+        try {
+            // Resting red CELL A. Distances are muzzle X in metres and measured
+            // speed inputs in ticks/s. No controller target enters the model.
+            for (double[] sample : new double[][]{{1.06,1310},{1.14,1340},{1.40,1445},{1.54,1500}}) {
+                r.physics.newMatch();
+                r.drive.setPosition(PhysicsWorld.toPedro(sample[0]+MechanismPoses.PIVOT_X+.020,-.32375,Math.PI));
+                r.update(.01);
+                r.flywheel.speed = sample[1];
+                r.physics.launches.add(PollenScene.launch(r,false));
+                double height = Double.NaN;
+                for (int i=0; i<220; i++) {
+                    r.update(.005);
+                    Pose3d ball = r.physics.pollen[0];
+                    double x = ball.getX(), z = ball.getZ()-1.1165;
+                    if (i > 75 && x*Math.cos(Math.PI/6) + z*.5 <= .54505) {
+                        height = z*Math.cos(Math.PI/6) - x*.5 + .037;
+                        break;
+                    }
+                }
+                assertEquals("entry at muzzle x=" + sample[0], .17775, height, .048);
+            }
+        } finally { r.close(); }
+    }
+
     @Test public void launchedBallBecomesAPublishedPiece() {
         Rig r = bridged("supply", "empty", "preload", "1");
         try {
@@ -180,10 +207,12 @@ public class PhysicsBridgeTest {
         HiveVision hive = new HiveVision(hw);
         hw.limelight.start();
         vision.show(view(camera.look(0, 0, 0, 0, tags), 0));
+        hive.updateRead(RobotConfig.AllianceColor.RED);
         assertEquals(RobotConfig.TipState.PARK, hive.getHiveTipState(RobotConfig.AllianceColor.RED));
         assertEquals(Arrays.asList(30), vision.visibleIds());
         vision.show(view(camera.look(0, 0, Math.PI, 0, tags), Math.PI));
         assertEquals(Arrays.asList(34), vision.visibleIds());
+        hive.updateRead(RobotConfig.AllianceColor.RED);
         assertEquals(RobotConfig.TipState.GARDEN, hive.getHiveTipState(RobotConfig.AllianceColor.RED));
         vision.show(view(camera.look(0, 0, Math.PI / 2, 0, tags), Math.PI / 2));
         assertNull(hw.limelight.getLatestResult().getBotpose());

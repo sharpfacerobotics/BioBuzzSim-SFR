@@ -3,14 +3,15 @@
 
 import RAPIER from '@dimforge/rapier3d-compat';
 import {GRAVITY, MAX_SUBSTEP, PROTOCOL, TUNING_DEFAULTS} from './constants.mjs';
-import {buildField} from './field.mjs';
-import {applyStopPads, buildHive, hiveAngle, hiveTags, seededRandom, swayFrame, updateHiveState, updateStuck} from './hive.mjs';
+import {springWalls, wallState} from './walls.mjs';
+import {buildField, flowerState, springMounts, updateFlowers} from './field.mjs';
+import {applyStopPads, buildHive, hiveAngle, hiveTags, seededRandom, strikeFrame, updateHiveState, updateStuck} from './hive.mjs';
 import {cullLost, listPieces, spawnFieldPieces} from './pieces.mjs';
 import {applyDrive, buildRobot, measureContact, placeRobot, robotState} from './robot.mjs';
 import {runIntake} from './intake.mjs';
 import {applyPieceMotion, settleReleased, spawnReleases} from './launch.mjs';
 import {scoreSummary} from './scoring.mjs';
-import {r4} from './geometry.mjs';
+import {r4, yawOf} from './geometry.mjs';
 
 let ready = null;
 const DEPRECATION = 'using deprecated parameters for the initialization function';
@@ -66,10 +67,13 @@ export class Simulation {
     world.maxCcdSubsteps = 4; // resolve a rim hit and a second impact within the same substep
     const settings = {...TUNING_DEFAULTS, ...tuning};
     const ctx = {R: this.R, world, structures: new Set(), frame: new Set(), pieces: [], hives: [], robot: null,
-      tuning: settings, random: seededRandom(settings.seed), sway: {x: 0, v: 0}};
-    this.frameForce = 0;
+      tuning: settings, random: seededRandom(settings.seed), walls: []};
+    this.frameImpulse = 0;
     buildField(ctx);
-    ctx.hives = [buildHive(ctx, 'red'), buildHive(ctx, 'blue')];
+    // One calibration per hinge for the match. Draw blue first to preserve seed 7.
+    const chance = settings.hiveStuckPercent / 100;
+    const blue = ctx.random() < chance, red = ctx.random() < chance;
+    ctx.hives = [buildHive(ctx, 'red', red), buildHive(ctx, 'blue', blue)];
     if (pieces === 'field') spawnFieldPieces(ctx, preload, robot.y);
     ctx.robot = buildRobot(ctx, robot);
     this.ctx = ctx;
@@ -95,19 +99,33 @@ export class Simulation {
     const h = input.dt / n;
     world.timestep = h;
     const captured = [];
+    ctx.intakeContacts = 0;
+    ctx.intakePair = false;
     let contact = false, force = 0;
+    this.frameImpulse = 0;
     for (let i = 0; i < n; i++) {
-      applyDrive(robot, input.drive, h);
-      swayFrame(ctx, this.frameForce, h);
+      applyDrive(robot, input.drive, h, (n-i)*h);
+      springWalls(ctx, h);
+      springMounts(ctx,h);
       for (const hive of ctx.hives) applyStopPads(hive, h);
       applyPieceMotion(ctx);
-      const vx = robot.body.linvel().x;
+      const velocity = robot.body.linvel();
       world.step();
-      const touch = measureContact(ctx, robot, h, vx);
+      const touch = measureContact(ctx, robot, h, velocity);
       contact ||= touch.contact;
       force += touch.force;
-      this.frameForce = touch.frameX;
-      for (const hive of ctx.hives) { updateHiveState(hive); updateStuck(ctx, hive); }
+      // Subtract the maximum drive impulse during this contact. The
+      // remainder comes from momentum lost in the collision itself.
+      const forceNorm = Math.hypot(touch.frameX,touch.frameY);
+      const hit = Math.max(0,forceNorm-robot.maxForce)*h;
+      if (hit > 0) {
+        const yaw = yawOf(ctx.support.rotation());
+        const along = touch.frameX*Math.cos(yaw)+touch.frameY*Math.sin(yaw);
+        strikeFrame(ctx,hit*along/forceNorm,hit);
+        this.frameImpulse += hit;
+      }
+      updateFlowers(ctx);
+      for (const hive of ctx.hives) { updateHiveState(hive); updateStuck(ctx, hive, h); }
       settleReleased(ctx);
       runIntake(ctx, robot, input.intake, h, captured);
     }
@@ -123,11 +141,13 @@ export class Simulation {
     const ctx = this.ctx;
     const pieces = listPieces(ctx, rotations);
     const hives = {};
-    for (const hive of ctx.hives) hives[hive.alliance] = {angle: r4(hiveAngle(hive)), state: hive.state, stuck: hive.stuck};
+    for (const hive of ctx.hives) hives[hive.alliance] = {angle: r4(hiveAngle(hive)), state: hive.state, stuck: hive.stuck, miscalibrated: hive.miscalibrated};
     return {
       ok: true, t: Math.round(this.t * 1e6) / 1e6, robot: robotState(ctx.robot), taken: captured.length, captured,
+      intakeContacts: ctx.intakeContacts, intakePair: ctx.intakePair,
       pollen: pieces.pollen, redNectar: pieces.redNectar, blueNectar: pieces.blueNectar,
-      hives, swayMm: Math.round(ctx.sway.x * 1e5) / 100, scored: scoreSummary(ctx), tags: this.tags(),
+      hives, frameImpulse: r4(this.frameImpulse), frameYaw: r4(yawOf(ctx.support.rotation())),
+      flowers: flowerState(ctx), walls: wallState(ctx), scored: scoreSummary(ctx), tags: this.tags(),
     };
   }
 

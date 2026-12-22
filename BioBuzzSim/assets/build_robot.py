@@ -251,14 +251,23 @@ def floodlights(parts):
             return (corner + [(-u,v) for u,v in reversed(corner)] +
                     [(-u,-v) for u,v in corner] + [(u,-v) for u,v in reversed(corner)])
 
-        def glow(i, radius, z, color):
+        def glow(i, radius, z, color, floor=False):
             # Soft edge from nested translucent sheets. The stock loader maps each to 20%.
             angle = np.arange(48)*2*np.pi/48
             xy = np.stack([np.cos(angle),np.sin(angle)],axis=1)
             outline = np.sign(xy)*np.sqrt(np.abs(xy))*[radius,radius-.8]
             v = np.vstack(([0,0,z],np.c_[outline,np.full(len(angle),z)]))
             f = np.array([(0,j+1,(j+1)%len(angle)+1) for j in range(len(angle))])
-            parts[i].append(((v @ axes + origin)/1000, f, color+(.2,)))
+            if floor:
+                # Broad spill just above the foam ahead of each lamp. Keep it
+                # on the tile and below loose balls, including in side views.
+                v[0,:2] = (239, y)
+                v[1:,0] = 239 + .88*radius*xy[:,0]
+                v[1:,1] = y + .68*radius*xy[:,1]
+                v /= 1000
+            else:
+                v = (v @ axes + origin)/1000
+            parts[i].append((v, f, color+(.2,)))
 
         layer(-1, clipped(21.25,20,3), 0, 6.1, (.018,.023,.029), .45)
         layer(-1, clipped(20.7,19.55,3), 6.1, 12.2, (.24,.26,.27), .5)
@@ -276,12 +285,19 @@ def floodlights(parts):
             layer(i, diffuser(20.56,19.42), 11.9, 17.2, color, .8)
             for j in range(12):
                 size = 17.9 - j*1.08
-                white = .035 + .94*(j/11)**1.75
+                white = min(1, .10 + .93*(j/7)**1.35)
                 tint = tuple(c + white*(1-c) for c in color)
                 z = 17.26 + .03*j
                 layer(i, clipped(size,size-.9,max(.9,.5*size-1)), z-.05, z, tint, .03)
-            for j, size in enumerate([26,23.5,21.5,20]):
-                glow(i, size, 16.91+j*.06, color)
+            # The standard AdvantageScope loader flattens emissive materials
+            # into lit vertex colors. Layer colored falloff around a bright
+            # diffuser. Stop behind the white core so tint never covers it.
+            for j, size in enumerate([68,52,42,36,32,29,27,25,23]):
+                tint = tuple(v + .10*(1-v) for v in color)
+                glow(i, size, 17.21 + j*.016, tint)
+            for j, size in enumerate([161,133,109,88,68,47]):
+                tint = tuple(v + .18*(1-v) for v in color)
+                glow(i, size, 1.5+j*.13, tint, floor=True)
 
 def details(parts):
     floodlights(parts)

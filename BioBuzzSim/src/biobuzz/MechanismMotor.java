@@ -94,6 +94,12 @@ class MechanismMotor extends SimMotor {
             inertia = inertia(s.discGrams);
         }
 
+        // Simulate the encoder at the hardware boundary. The rotor keeps its actual speed.
+        @Override public double getVelocity() {
+            double step = scenario.flywheelStepTicksPerSec;
+            return step == 0 ? speed : Math.copySign(Math.round(Math.abs(speed) / step) * step, speed);
+        }
+
         /** Command ticks/s needed per ticks/s held, above the constant part. */
         private static double drag(Scenario s) {
             return (s.flywheelHoldPower * 2800 * HOLD_VOLTS / 12 - KINETIC) / HOLD_SPEED;
@@ -106,9 +112,11 @@ class MechanismMotor extends SimMotor {
             return Math.copySign(regulated ? Math.min(Math.abs(command), held) : held, command);
         }
 
-        // 72 mm Rhino at 1:1. Effective transfer calibrated approximately to the practice arc.
+        // Fraction of rim speed transferred by the 72 mm Rhino and stationary
+        // guide. Fitted to practice entry height with the measured launch geometry.
+        static final double TRANSFER = .488;
         double launchSpeed() {
-            return Math.max(0, speed) * 2 * Math.PI * .036 / FLYWHEEL_TPR * .46 * scenario.compression;
+            return Math.max(0, speed) * 2 * Math.PI * .036 / FLYWHEEL_TPR * TRANSFER * scenario.compression;
         }
 
         void feed() { feed(1); }

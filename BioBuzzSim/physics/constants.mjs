@@ -21,10 +21,10 @@ export const FRICTION = 0.6; // tuning: pieces and structures
 // Starting estimates for outgoing / incoming normal speed. Fixed surfaces use the
 // lower of the two values. Tune from a drop test (sqrt(rebound height / drop height)).
 // `robot` is a piece hitting the chassis; `recoil` is the chassis hitting a wall, FLOWER or HIVE frame.
-export const BOUNCE = {piece: .60, tile: .50, hive: .25, wall: .34, robot: .35, recoil: .12};
+export const BOUNCE = {piece: .60, tile: .50, hive: .25, wall: .34, robot: .35, recoil: .44};
 export const ROLL_DECEL = .22; // m/s² once rolling on tiles, estimate
 /** Settings a caller may send with init (protocol "tuning"). Estimates; HIVE faults are off unless asked for. */
-export const TUNING_DEFAULTS = {floorBounce: BOUNCE.tile, rollDecel: ROLL_DECEL, hiveStuckPercent: 0, seed: 1};
+export const TUNING_DEFAULTS = {floorBounce: BOUNCE.tile, rollDecel: ROLL_DECEL, chassisRestitution: BOUNCE.recoil, wallSpring: 6000, frameSpring: 8500, flowerSpring: 950, hiveStuckPercent: 0, hiveExtraTorqueNm: .13, intakeRow: 0, seed: 1};
 
 /** Game pieces. */
 export const POLLEN_RADIUS = 0.071 / 2; // manual: POLLEN 0.071 m diameter
@@ -91,7 +91,7 @@ export const HIVE = {
   armBar: 0.0254, // V1 basket base tube
   barStart: 0.120, // tube starts 120 mm out from the hinge
   mass: 4, // assumption: rotating assembly mass
-  inertia: 0.35, // assumption: principal inertia about the centre of mass, kg m^2
+  inertia: 0.38, // estimated kg m^2 from the playoff clip. See CALIBRATION.md.
   // Tuned to the field guide 12.3 calibration (3 NECTAR + 3 POLLEN tip, 3 + 2 hold;
   // 8 POLLEN tip, 7 hold): centre of mass height above the pivot along the stop bisector.
   // The lower CELL floor increases the lever arm of a resting load.
@@ -101,12 +101,12 @@ export const HIVE = {
   alternate: {blue: Math.PI / 3, red: -Math.PI / 3}, // tuning: joint angle of the second stop
   restingSpeed: 0.05, // assumption: a piece slower than this (m/s) is resting
   hingeFriction: 0.015, // assumption: kinetic (sliding) bearing torque while the arm swings, N m
-  // Robot hits land on the frame, which rocks on the tiles and carries the hinges with it. Assumptions:
-  // moving mass felt at the hinge height, share of a low hit that reaches it, rocking rate and damping ratio.
-  sway: {mass: 20, lever: 0.8, hertz: 4, damping: 0.15, max: 0.05},
-  // Occasional fault: the hinge binds between these fractions of a tip. A frame speed (m/s) or a single
-  // piece impulse (N s) above these frees it. A 25 g POLLEN landing at 3 m/s gives about 0.09 N s.
-  stuck: {from: 0.3, to: 0.7, freeSpeed: 0.3, freeImpulse: 0.07},
+  // Estimated lever arm for the portion of a support impact coupled into
+  // each arm. Both bearings follow the frame. Limit energy from extreme contacts.
+  impact: {lever: .0014, maxAngularImpulse: .20},
+  // A poorly balanced HIVE needs extra moment at the stop. A brief landing
+  // should not count as a whole extra load. Frame impulse is in N s.
+  breakaway: {loadSeconds: .15, frameImpulse: 7},
 };
 
 /** AprilTags: 82.55 mm (team: limelight/pipeline0_biobuzz_hive_tags.json fiducial_size; manual fig 9-16 36h11). */
@@ -122,7 +122,7 @@ export const CONTACT_SLOP = 0.002; // assumption: within 2 mm counts as touching
 
 /** Intake at a FLOWER (assumptions). Each POLLEN pressing down from above makes the bottom one slower to pull out.
  * The lowered ramp is a wedge: driving in lifts the stack at `lift` times the closing speed. */
-export const FLOWER_INTAKE = {loadPerPollen: 0.25, lift: 0.7, minSpeed: 0.05, maxLift: 1.0};
+export const FLOWER_INTAKE = {loadPerPollen: 0.25, lift: 0.77, minSpeed: 0.05, maxLift: 1.0};
 
 /** Intake. */
 export const INTAKE_THRESHOLD = 0.05; // protocol

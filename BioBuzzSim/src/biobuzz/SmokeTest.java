@@ -22,5 +22,12 @@ public class SmokeTest {
         assertEquals(2380, hw.triggerMotor.getVelocity(), 0.01);
         assertTrue(hw.exitPollenBeam.getState());
         assertTrue(hw.intakeQueueBeam.getState());
+        // BeamBreakTest reads this channel directly from hardwareMap.
+        com.qualcomm.robotcore.hardware.DigitalChannel mouth = rig.map.get(
+                com.qualcomm.robotcore.hardware.DigitalChannel.class, RobotConfig.INTAKE_MOUTH_BEAM);
+        assertTrue(mouth.getState());
+        rig.flow.step(.02, 0, 1, 0, 0);
+        assertFalse(mouth.getState());
+        assertTrue(hw.intakeQueueBeam.getState());
     }
 }

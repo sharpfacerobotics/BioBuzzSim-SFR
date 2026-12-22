@@ -95,3 +95,32 @@ test('a glancing pass, side plate overlap or a ball beyond the rollers cannot pr
   assert.equal(run(sim, 20, {intake}).pollen.length, 2);
   sim.dispose();
 });
+
+test('one to four floor contacts are independent of room and only co-gripped pieces count as a pair', async () => {
+  for (const count of [1, 2, 3, 4]) {
+    const sim = await makeSim('none');
+    for (let i=0; i<count; i++) spawnPiece(sim.ctx, 'pollen', at(.25, (i-(count-1)/2)*.07344));
+    const intake = {...on, room: 2, gripSeconds: .045};
+    assert.equal(step(sim, {intake: {...intake, room: 0}}).intakeContacts, count);
+    const before = run(sim, 4, {intake});
+    assert.equal(before.taken, 0);
+    assert.equal(before.intakeContacts, count);
+    const after = step(sim, {intake});
+    assert.equal(after.taken, Math.min(2, count));
+    assert.equal(after.intakePair, count > 1);
+    assert.equal(after.taken + after.pollen.length, count);
+    sim.dispose();
+  }
+});
+
+test('separate singles in the same 50 ms host tick are not a simultaneous grip', async () => {
+  const sim = await makeSim('none');
+  const intake = {...on, room: 2, gripSeconds: .045};
+  spawnPiece(sim.ctx, 'pollen', at(.25, -.04));
+  run(sim, 3, {intake});
+  spawnPiece(sim.ctx, 'pollen', at(.25, .04));
+  const result = step(sim, {intake, dt:.05});
+  assert.equal(result.taken, 2);
+  assert.equal(result.intakePair, false);
+  sim.dispose();
+});

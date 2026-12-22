@@ -26,11 +26,13 @@ final class Scenario {
     final double cameraFps;
     // Camera mounts from the turret pivot (limelight) or the chassis centre (webcam): metres forward, left, up; degrees yaw (left +) and pitch (up +).
     final double[] limelight, webcam;
-    final int preload, jamOnPickup, shotSeed;
+    final int preload, jamOnPickup, shotSeed, intakeRow;
     final double speedSpreadPercent, pitchSpreadDegrees, feedSpreadPercent;
     final double jamClearSeconds, intakeGripMs;
+    final double stationRefreshMs, flywheelStepTicksPerSec;
     final double pickupSeconds, volts, batteryOhms, spinUp, shotDropRpm, discGrams, compression, flywheelHoldPower;
-    final double funnelFriction, floorBounce, rollDecel, hiveStuckPercent;
+    final double funnelFriction, floorBounce, rollDecel, hiveStuckPercent, hiveExtraTorqueNm;
+    final double funnelNeckMm, funnelAngleDegrees, mouthExposureMm, robotMassKg, chassisRestitution, wallSpring, frameSpring, flowerSpring;
     final double exitAngle, dragPerMeter, rollerResponseMs, spinRatio;
     final double turretStart, turretRate, turretMax, turretDelayMs, turretResponseMs, turretDeadband, turretStatic;
     final double encoderSlipDegrees, slipAfterDegrees;
@@ -79,6 +81,8 @@ final class Scenario {
         webcam = mount(p, "webcam", .10, 0, .25, 0, -15);
         preload = Integer.parseInt(p.value("preload", "-1"));
         if (preload < -1 || preload > 4) throw new IllegalArgumentException("preload must be 0..4 or -1 (automatic)");
+        intakeRow = Integer.parseInt(p.value("intakeRow", "0"));
+        if (intakeRow < 0 || intakeRow > 4) throw new IllegalArgumentException("intakeRow must be 0..4");
         jamOnPickup = Integer.parseInt(p.value("jamOnPickup", "0"));
         if (jamOnPickup < 0) throw new IllegalArgumentException("jamOnPickup must be >= 0");
         jamClearSeconds = p.number("jamClearSeconds", .15, .02, 5);
@@ -86,6 +90,15 @@ final class Scenario {
         floorBounce = p.number("floorBounce", .50, 0, .9);
         rollDecel = p.number("rollDecel", .22, 0, 5);
         hiveStuckPercent = p.number("hiveStuckPercent", 0, 0, 100);
+        hiveExtraTorqueNm = p.number("hiveExtraTorqueNm", .13, 0, 1);
+        funnelNeckMm = p.number("funnelNeckMm", 80, 72, 220);
+        funnelAngleDegrees = p.number("funnelAngleDegrees", 52, 10, 75);
+        mouthExposureMm = p.number("mouthExposureMm", 8, 0, 35);
+        chassisRestitution = p.number("chassisRestitution", .44, 0, .75);
+        wallSpring = p.number("wallSpring", 6000, 0, 20000);
+        frameSpring = p.number("frameSpring", 8500, 0, 30000);
+        flowerSpring = p.number("flowerSpring", 950, 0, 2500);
+        robotMassKg = p.number("robotMassKg", 14.5, 5, 50);
         intakeGripMs = p.number("intakeGripMs", 45, 0, 500);
         pickupSeconds = p.number("pickupSeconds", 1.5, 0.8, 60);
         boolean uniform = p.has("feedSeconds");
@@ -116,6 +129,8 @@ final class Scenario {
         rollerResponseMs = p.number("rollerResponseMs", 35, 0, 500);
         spinUp = p.number("spinUp", 2, .01, 30);
         shotDropRpm = p.number("shotDropRpm", 40, 0, 6000);
+        stationRefreshMs = p.number("stationRefreshMs", 400, 0, 5000);
+        flywheelStepTicksPerSec = p.number("flywheelStepTicksPerSec", 20, 0, 1000);
         flywheelHoldPower = p.number("flywheelHoldPower", .70, .3, .75);
         discGrams = p.number("discGrams", 1500, 0, 5000);
         compression = p.number("compression", 1, .5, 1.5);

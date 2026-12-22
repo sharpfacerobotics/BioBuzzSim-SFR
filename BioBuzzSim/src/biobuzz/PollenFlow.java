@@ -16,7 +16,6 @@ final class PollenFlow {
     private int nextExit;
     boolean jammed;
     int jams;
-    private boolean jamTriggered;
     private double clearing;
     private int lastSource = -1;
 
@@ -70,6 +69,12 @@ final class PollenFlow {
             if (triggerTicksPerSec <= 0) return false;
         }
         if (intake < -0.05 && !jammed) {
+            // Back a partly transferred ball out along its path before the
+            // rollers can eject it or start reversing the next queued ball.
+            if (scenario.physics == Scenario.Physics.BRIDGE && pickup > 0) {
+                pickup = Math.max(0, pickup + intake * dt);
+                return false;
+            }
             pickup = feed = 0;
             nextExit = 0;
             if (count > 0) {
@@ -110,12 +115,6 @@ final class PollenFlow {
             }
         } else if (intake > 0.05 && triggerTicksPerSec == 0 && source >= 0 && count < CAPACITY) {
             pickup += dt * intake;
-            if (!jamTriggered && scenario.jamOnPickup == collected + 1
-                    && pickup >= .2 * scenario.pickupSeconds / CAPACITY) {
-                jamTriggered = true;
-                jam();
-                return false;
-            }
             if (pickup + 1e-9 >= scenario.pickupSeconds / CAPACITY) {
                 pickup -= scenario.pickupSeconds / CAPACITY;
                 field.take(source);

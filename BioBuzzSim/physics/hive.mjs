@@ -4,8 +4,8 @@
 // Compliant stop pads (tuning) and the centre of mass are tuned to the field guide 12.3
 // calibration; see test/hive.test.mjs.
 
-import {FRICTION, GROUP_HIVE, HIVE, BOUNCE} from './constants.mjs';
-import {IDENTITY, quatConj, rotate, sub} from './geometry.mjs';
+import {FRICTION, GRAVITY, GROUP_HIVE, HIVE, BOUNCE} from './constants.mjs';
+import {IDENTITY, quatConj, quatMul, rotate, sub, yawOf} from './geometry.mjs';
 import {cellFrames, HINGE_AXIS, hingeRotation, hiveCellLocalBoxes, hivePivot, insideCellLocal, tagPoses} from './shapes.mjs';
 
 /**
@@ -17,9 +17,11 @@ import {cellFrames, HINGE_AXIS, hingeRotation, hiveCellLocalBoxes, hivePivot, in
  * @property {'rest'|'tipped'} state
  * @property {number} tips
  * @property {any} joint
- * @property {any} anchor       kinematic hinge bearing, moved by the frame's sway
- * @property {number|null} stickAt  joint angle where this tip will bind, null = it will not
- * @property {boolean} armed    waiting for the next tip to start
+ * @property {any} anchor       shared spring-mounted frame
+ * @property {boolean} miscalibrated
+ * @property {number} releaseTime  remaining free travel time after breakaway
+ * @property {number|null} heldAt  physical stop angle, or null during free motion
+ * @property {number} overloadTime
  * @property {boolean} stuck
  */
 
@@ -27,7 +29,7 @@ import {cellFrames, HINGE_AXIS, hingeRotation, hiveCellLocalBoxes, hivePivot, in
  * Build one HIVE (rotating arm with its CELLs, revolute joint with limits).
  * @param {import('./field.mjs').Ctx} ctx @param {'red'|'blue'} alliance @returns {Hive}
  */
-export function buildHive(ctx, alliance) {
+export function buildHive(ctx, alliance, miscalibrated = false) {
   const {R, world} = ctx;
   const pivot = hivePivot(alliance);
   const alt = HIVE.alternate[alliance];
@@ -41,13 +43,14 @@ export function buildHive(ctx, alliance) {
       .setRotation(b.quat).setDensity(0).setFriction(FRICTION).setRestitution(BOUNCE.hive)
       .setRestitutionCombineRule(R.CoefficientCombineRule.Min).setCollisionGroups(GROUP_HIVE), body);
   }
-  const anchor = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(pivot.x, pivot.y, pivot.z));
-  const joint = world.createImpulseJoint(R.JointData.revolute({x: 0, y: 0, z: 0}, {x: 0, y: 0, z: 0}, HINGE_AXIS),
+  const anchor = ctx.support;
+  const joint = world.createImpulseJoint(R.JointData.revolute(pivot, {x: 0, y: 0, z: 0}, HINGE_AXIS),
     anchor, body, true);
   joint.setContactsEnabled(false);
   const hive = {alliance, body, alt, cells: cellFrames(alliance), state: 'rest', tips: 0,
-    joint, anchor, pivot, stickAt: null, armed: true, stuck: false};
-  freeLimits(hive);
+    joint, anchor, pivot, miscalibrated, heldAt: null, releaseTime: 0, overloadTime: 0, stuck: false};
+  if (miscalibrated) holdStop(hive, 0);
+  else freeLimits(hive);
   return hive;
 }
 
@@ -55,7 +58,7 @@ function freeLimits(hive) {
   hive.joint.setLimits(Math.min(0, hive.alt) - HIVE.stops.travel, Math.max(0, hive.alt) + HIVE.stops.travel);
 }
 
-/** Small seeded generator (mulberry32), so a run with the same seed binds on the same tips. @param {number} seed */
+/** Small seeded generator (mulberry32), so a seed reproduces the field calibration. @param {number} seed */
 export function seededRandom(seed) {
   let a = seed >>> 0;
   return () => {
@@ -66,69 +69,83 @@ export function seededRandom(seed) {
   };
 }
 
-/**
- * Rock the shared frame: a damped spring pushed by the robot's force on it. Both hinges ride on it, so the
- * arms and their loads feel a hit through the solver. Call before world.step().
- * @param {any} ctx @param {number} force N along X during the last substep @param {number} h
- */
-export function swayFrame(ctx, force, h) {
-  const s = ctx.sway, {mass, lever, hertz, damping, max} = HIVE.sway, w = 2 * Math.PI * hertz;
-  if (force === 0 && s.x === 0 && s.v === 0) return;
-  s.v += h * (force * lever / mass - w * w * s.x - 2 * damping * w * s.v);
-  s.x = Math.max(-max, Math.min(max, s.x + h * s.v));
-  if (force === 0 && Math.abs(s.x) < 1e-5 && Math.abs(s.v) < 1e-4) s.x = s.v = 0;
+/** Only the transient impact excites rotation. A steady drivetrain push
+ * does not act as a continuous motor on the arm. Positive X tips red down. */
+export function strikeFrame(ctx, impulse, magnitude = Math.abs(impulse)) {
+  if (magnitude < 1) return;
+  const {lever, maxAngularImpulse} = HIVE.impact;
+  const y = Math.sign(impulse) * Math.min(maxAngularImpulse, Math.abs(impulse) * lever);
   for (const hive of ctx.hives) {
-    hive.body.wakeUp();
-    hive.anchor.setNextKinematicTranslation({x: hive.pivot.x + s.x, y: hive.pivot.y, z: hive.pivot.z});
+    if (hive.heldAt !== null) {
+      if (magnitude < HIVE.breakaway.frameImpulse) continue;
+      releaseStop(hive);
+    }
+    hive.body.applyTorqueImpulse(rotate(hive.anchor.rotation(),{x:0,y,z:0}),true);
   }
 }
 
-/** Hardest single push (N s) any piece gave this arm in the last substep. */
-function pieceImpulse(ctx, hive) {
-  let most = 0;
-  for (let i = 0; i < hive.body.numColliders(); i++) {
-    const collider = hive.body.collider(i);
-    ctx.world.contactPairsWith(collider, (other) => {
-      ctx.world.contactPair(collider, other, (manifold) => {
-        for (let k = 0; k < manifold.numContacts(); k++) most = Math.max(most, manifold.contactImpulse(k));
-      });
-    });
-  }
-  return most;
+function holdStop(hive, stop) {
+  hive.joint.setLimits(stop, stop);
+  hive.heldAt = stop;
+  hive.overloadTime = 0;
+  hive.stuck = false;
 }
 
-/** Occasionally bind the hinge partway through a tip, and free it on a jolt. Call after world.step(). @param {any} ctx @param {Hive} hive */
-export function updateStuck(ctx, hive) {
-  const {from, to, freeSpeed, freeImpulse} = HIVE.stuck;
-  if (hive.stuck) {
-    if (Math.abs(ctx.sway.v) < freeSpeed && pieceImpulse(ctx, hive) < freeImpulse) return;
-    hive.stuck = false;
-    hive.stickAt = null;
-    freeLimits(hive);
-    hive.body.wakeUp();
+/** Net gravity moment about the bearing from settled pieces. A ball over the
+ * lip or still in flight cannot count as a static load. Include the opposite
+ * cell so a counterweight and a second row have their real moment arms. */
+function loadTorque(ctx, hive) {
+  const pivot = hive.body.translation(), local = quatConj(hive.anchor.rotation());
+  const direction = hive.heldAt === 0 ? -Math.sign(hive.alt) : Math.sign(hive.alt);
+  let moment = 0;
+  for (const piece of ctx.pieces) {
+    const p = piece.body.translation();
+    if (p.z < .65) continue;
+    const lever = rotate(local,sub(p,pivot));
+    if (Math.abs(lever.y)>HIVE.cellWidth/2) continue;
+    const v = piece.body.linvel();
+    if (Math.hypot(v.x,v.y,v.z) > .15) continue;
+    if (insideCell(hive, hive.cells.A, p) || insideCell(hive, hive.cells.B, p)) {
+      moment += direction * lever.x * piece.body.mass() * -GRAVITY;
+    }
+  }
+  return moment;
+}
+
+/** Static breakaway only at the starting stop. A hard frame impact removes
+ * the extra resistance. Rapier still decides whether the arm actually tips. */
+export function updateStuck(ctx, hive, h) {
+  if (!hive.miscalibrated) return;
+  if (hive.heldAt === null) {
+    // Give a newly unlocked arm time to accelerate away from the stop.
+    hive.releaseTime -= h;
+    if (hive.releaseTime > 0) return;
+    const angle = hiveAngle(hive);
+    if (Math.abs(rotate(quatConj(hive.anchor.rotation()),hive.body.angvel()).y) < .08) {
+      for (const stop of [0,hive.alt]) {
+        if (Math.abs(angle-stop) < .005) holdStop(hive, stop);
+      }
+    }
     return;
   }
-  const chance = ctx.tuning.hiveStuckPercent / 100;
-  if (chance === 0) return;
-  const travelled = hiveAngle(hive) / hive.alt; // 0 at one stop, 1 at the other
-  if (travelled < 0.05 || travelled > 0.95) {
-    hive.armed = true;
-    hive.stickAt = null;
-  } else if (hive.armed && travelled > 0.1 && travelled < 0.9) {
-    hive.armed = false;
-    const binds = ctx.random() < chance, along = from + (to - from) * ctx.random();
-    if (binds) hive.stickAt = travelled < 0.5 ? along : 1 - along;
-    hive.fromLow = travelled < 0.5;
-  }
-  if (hive.stickAt === null || (hive.fromLow ? travelled < hive.stickAt : travelled > hive.stickAt)) return;
-  const angle = hiveAngle(hive);
-  hive.stuck = true;
-  hive.joint.setLimits(angle, angle);
+  const nominal = HIVE.mass * -GRAVITY * HIVE.comRadius * Math.sin(HIVE.tilt) + HIVE.hingeFriction;
+  const torque = loadTorque(ctx, hive);
+  hive.stuck = torque >= nominal;
+  hive.overloadTime = torque >= nominal + ctx.tuning.hiveExtraTorqueNm ? hive.overloadTime + h : 0;
+  if (hive.overloadTime >= HIVE.breakaway.loadSeconds) releaseStop(hive);
+}
+
+function releaseStop(hive) {
+  hive.heldAt = null;
+  hive.releaseTime = .20;
+  hive.stuck = false;
+  freeLimits(hive);
+  hive.body.wakeUp();
 }
 
 /** Joint angle about the hinge axis, radians. @param {Hive} hive */
 export function hiveAngle(hive) {
-  const q = hive.body.rotation(), a = HINGE_AXIS;
+  const q = quatMul(quatConj(hive.anchor.rotation()),hive.body.rotation()), a = HINGE_AXIS;
   return 2 * Math.atan2(q.x * a.x + q.y * a.y + q.z * a.z, q.w);
 }
 
@@ -137,8 +154,8 @@ export function hiveAngle(hive) {
  * Call once per substep before world.step(). @param {Hive} hive @param {number} h substep seconds
  */
 export function applyStopPads(hive, h) {
-  const body = hive.body, a = HINGE_AXIS;
-  if (body.isSleeping()) return;
+  const body = hive.body, a = rotate(hive.anchor.rotation(),HINGE_AXIS);
+  if (body.isSleeping() || hive.heldAt !== null) return;
   const {travel, stiffness, damping, maxTorque} = HIVE.stops;
   const [lo, hi] = hive.alt > 0 ? [0, hive.alt] : [hive.alt, 0];
   const angle = hiveAngle(hive);
@@ -152,11 +169,12 @@ export function applyStopPads(hive, h) {
   if (Math.abs(torque) > 1e-9) body.applyTorqueImpulse({x: a.x * torque * h, y: a.y * torque * h, z: a.z * torque * h}, false);
 }
 
-/** Update rest/tipped state and the tip count (one tip per crossing of the halfway angle). @param {Hive} hive */
+/** Only credit an arrival at the other stop. Mid-swing rocking is not a completed tip. */
 export function updateHiveState(hive) {
-  const state = Math.abs(hiveAngle(hive)) > Math.abs(hive.alt) / 2 ? 'tipped' : 'rest';
-  if (state !== hive.state) hive.tips += 1;
-  hive.state = state;
+  const progress = hiveAngle(hive) / hive.alt;
+  if (hive.state === 'rest' ? progress < .99 : progress > .01) return;
+  hive.state = hive.state === 'rest' ? 'tipped' : 'rest';
+  hive.tips++;
 }
 
 /** The CELL that is currently upward. @param {Hive} hive */
@@ -172,5 +190,5 @@ export function insideCell(hive, cell, p) {
 
 /** Live tag poses of one HIVE. @param {Hive} hive */
 export function hiveTags(hive) {
-  return tagPoses(hive.alliance, hiveAngle(hive));
+  return tagPoses(hive.alliance, hiveAngle(hive), yawOf(hive.anchor.rotation()));
 }

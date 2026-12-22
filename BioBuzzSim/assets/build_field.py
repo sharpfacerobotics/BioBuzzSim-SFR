@@ -31,7 +31,7 @@ def write_glb(path, model, binary):
                      + desc + struct.pack('<I4s', len(binary), b'BIN\0') + binary)
 
 
-def arm(model, binary, index, sign):
+def component(model, binary, index, pivot):
     """Copy only the moving assembly, including shared meshes and their indexed geometry."""
     compact = dict(asset=model['asset'], scene=0, scenes=[dict(nodes=[0])], nodes=[], meshes=[],
                    materials=[], accessors=[], bufferViews=[])
@@ -58,7 +58,7 @@ def arm(model, binary, index, sign):
         elif kind == 'accessors':
             # The original field packs many unrelated meshes into the same bufferView.
             view = deepcopy(model['bufferViews'][entry['bufferView']])
-            stride = {(5126,'VEC3'):12, (5123,'SCALAR'):2}[entry['componentType'],entry['type']]
+            stride = {(5126,'VEC3'):12, (5123,'SCALAR'):2, (5125,'SCALAR'):4}[entry['componentType'],entry['type']]
             if view.get('byteStride',stride) != stride:
                 raise ValueError('Unexpected interleaved field mesh')
             start = view.get('byteOffset',0) + entry.pop('byteOffset',0)
@@ -72,7 +72,7 @@ def arm(model, binary, index, sign):
     copy('nodes', index)
     # Field Rx(90) then inverse center-rotated Rz(90) maps glTF xyz to FTC zxy.
     # Remove the pivot in the resting pose before applying the helper's joint angle.
-    compact['nodes'][0].update(rotation=[.5,.5,.5,.5], translation=[0,-sign*.32375,-1.1165-PARK])
+    compact['nodes'][0].update(rotation=[.5,.5,.5,.5], translation=[-pivot[0],-pivot[1],-pivot[2]-PARK])
     compact['buffers'] = [dict(byteLength=len(data))]
     return compact, bytes(data)
 
@@ -105,7 +105,46 @@ def build(stock, output):
         # Staged geometry is automatically hidden by the saved Game Piece sources.
         name = nodes[index]['name'] = 'SFR'+color+'Hive'
         config['gamePieces'][0]['stagedObjects'].append(name)
-        write_glb(robot/f"model_{len(rig['components'])}.glb", *arm(model, binary, index, sign))
+        write_glb(robot/f"model_{len(rig['components'])}.glb", *component(model, binary, index, (0,sign*.32375,1.1165)))
+        rig['components'].append(dict(zeroedPosition=[0,0,PARK], zeroedRotations=[]))
+    # The four corners each contain two distinct riveted panels. Keep the
+    # corner hinges and straps stationary. Include seam fasteners with the
+    # four center assemblies. V1 node order is verified before repackaging.
+    perimeter, = [i for i in root['children'] if 'FTC Perimeter RevB' in nodes[i]['name']]
+    descendants = set(nodes[perimeter]['children'])
+    for child in list(descendants):
+        descendants.update(nodes[child].get('children', []))
+    for side, indexes in enumerate([(697,715,841), (679,607,769), (751,643,814), (851,572,804)]):
+        for slot, index in enumerate(indexes):
+            label = 'Center FTC Perimeter Assembly' if slot == 1 else 'Riveted FTC Panel'
+            if index not in descendants or not nodes[index]['name'].startswith(label) or set(nodes[index]) != {'name','children'}:
+                raise ValueError('Unexpected FTC V1 perimeter assembly')
+            name = nodes[index]['name'] = f'SFRWall{side}Panel{slot}'
+            config['gamePieces'][0]['stagedObjects'].append(name)
+            # FTC center-rotated field axes. The two free wings pivot about
+            # their centers by the angle calculated in physics/walls.mjs.
+            normal = (-1 if side < 2 else 1)*1.803
+            parallel = (slot-1)*1.189
+            x,y = (normal,parallel) if side % 2 == 0 else (parallel,normal)
+            part = component(model, binary, index, (x,y,0))
+            write_glb(robot/f"model_{len(rig['components'])}.glb", *part)
+            rig['components'].append(dict(zeroedPosition=[0,0,PARK], zeroedRotations=[]))
+    # Retain the original component order. Append the frame and the four
+    # flower mounts in physics/constants.mjs order. Each base is a joint.
+    mounts = [
+        ('am-5854: Frame <1>', 'SFRHiveFrame', (0,0,0)),
+        ('am-5855: Flower Assembly <1>', 'SFRFlower1', (-1.7282,-.5942,0)),
+        ('am-5855: Flower Assembly <4>', 'SFRFlower4', (-.5942,1.7282,0)),
+        ('am-5855: Flower Assembly <2>', 'SFRFlower2', (1.7282,.5942,0)),
+        ('am-5855: Flower Assembly <3>', 'SFRFlower3', (.5942,-1.7282,0)),
+    ]
+    for label, name, base in mounts:
+        index, = [i for i in root['children'] if nodes[i].get('name') == label]
+        if set(nodes[index]) != {'name','children'}:
+            raise ValueError(f'Unexpected assembly transform on {label}')
+        nodes[index]['name'] = name
+        config['gamePieces'][0]['stagedObjects'].append(name)
+        write_glb(robot/f"model_{len(rig['components'])}.glb", *component(model,binary,index,base))
         rig['components'].append(dict(zeroedPosition=[0,0,PARK], zeroedRotations=[]))
     write_glb(field/'model.glb', model, binary)
     for i in range(3):
@@ -118,7 +157,7 @@ def build(stock, output):
 def install(output, target):
     # Only update our two named folders. Never replace the stock field, settings or layout.
     files = []
-    for name, count in [(ROBOT,25),(FIELD,3)]:
+    for name, count in [(ROBOT,42),(FIELD,3)]:
         folder = target/name
         config = folder/'config.json'
         if folder.is_symlink() or (config.exists() and json.loads(config.read_text())['name'] !=

@@ -103,7 +103,13 @@ export function nectarStart(alliance) {
 
 /** Spawn the field set in a fixed order. @param {any} ctx @param {number} [preload] @param {number} [robotY] */
 export function spawnFieldPieces(ctx, preload = 0, robotY = 0) {
-  for (const p of pollenStart(preload, robotY)) spawnPiece(ctx, 'pollen', p);
+  const start = pollenStart(preload, robotY);
+  // Optional intake drill. Move existing sideline pieces, preserving inventory.
+  const row = ctx.tuning.intakeRow;
+  for (let i = 0; i < row; i++) {
+    start[start.length-1-i] = {x: 1, y: -1 + (i-(row-1)/2)*.07344, z: POLLEN_RADIUS};
+  }
+  for (const p of start) spawnPiece(ctx, 'pollen', p);
   for (const p of nectarStart('red')) spawnPiece(ctx, 'redNectar', p);
   for (const p of nectarStart('blue')) spawnPiece(ctx, 'blueNectar', p);
 }

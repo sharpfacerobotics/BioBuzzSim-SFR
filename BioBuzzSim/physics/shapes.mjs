@@ -74,14 +74,15 @@ export function cellToField(color, angle, cell, p) {
 /** Panels of one CELL in its own frame (manual fig 9-9 length, fig 9-11 cross-section, assumption thickness). */
 function cellPanels() {
   const L = HIVE.cellLength, W = CELL_HALF_WIDTH, H = HIVE.sideHeight, P = HIVE.peakHeight, t = HIVE.wall;
+  const extra = CELL_INNER - HIVE.barStart;
   const panels = [
     box('floor', {x: L / 2, y: W + t, z: t / 2}, {x: L / 2, y: 0, z: -t / 2}),
     box('back', {x: t / 2, y: W + t, z: H / 2}, {x: t / 2, y: 0, z: H / 2}),
-    box('bar', {x: L / 2, y: HIVE.armBar / 2, z: HIVE.armBar / 2}, {x: L / 2, y: 0, z: -t - HIVE.armBar / 2}),
+    box('bar', {x: (L + extra) / 2, y: HIVE.armBar / 2, z: HIVE.armBar / 2}, {x: (L - extra) / 2, y: 0, z: -t - HIVE.armBar / 2}),
   ];
-  // The gable of the closed end, in three steps under the roof line.
-  const step = (P - H) / 3;
-  for (let k = 0; k < 3; k++) {
+  // The gable of the closed end, in narrow steps under the roof line.
+  const step = (P - H) / 7;
+  for (let k = 0; k < 7; k++) {
     const mid = H + (k + 0.5) * step;
     panels.push(box('back', {x: t / 2, y: W * (1 - (mid - H) / (P - H)), z: step / 2}, {x: t / 2, y: 0, z: mid}));
   }

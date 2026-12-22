@@ -18,7 +18,10 @@ export const GRAVITY = -9.81; // tuning
 export const MAX_SUBSTEP = 1 / 120; // tuning: physics step 1/120 s or smaller
 export const MAX_DT = 0.1; // assumption: refuse longer protocol steps
 export const FRICTION = 0.6; // tuning: pieces and structures
-export const RESTITUTION = 0; // tuning
+// Starting estimates for outgoing / incoming normal speed. Fixed surfaces use the
+// lower of the two values. Tune from a drop test (sqrt(rebound height / drop height)).
+export const BOUNCE = {piece: .44, tile: .30, hive: .25, wall: .34};
+export const ROLL_DECEL = .38; // m/s² once rolling on tiles, estimate
 
 /** Game pieces. */
 export const POLLEN_RADIUS = 0.071 / 2; // manual: POLLEN 0.071 m diameter
@@ -78,19 +81,18 @@ export const HIVE = {
   sideHeight: 0.1935, // manual fig 9-11: side walls 7.61 in
   peakHeight: 0.3555, // manual fig 9-11: roof peak 14 in above the floor
   tilt: Math.PI / 6, // manual fig 9-10: each stable position is 30 degrees from level
-  // Floor top, perpendicular to the arm, relative to the pivot. Fits the team's staged NECTAR
-  // (x 0.235, z 1.279); the manual's opening heights (fig 9-10) would give -0.035. Assumption between the two.
-  floorOffset: -0.022,
+  // In the leveled AdvantageScope FTC V1 assembly the bottom skin is 38 mm below
+  // the hinge. Use the inside surface, a millimetre above the underside.
+  floorOffset: -0.037,
   wall: 0.005, // assumption: panel thickness
-  armBar: 0.04, // assumption: square arm bar under each CELL; with it the lowest point is close to fig 9-10's 0.777
+  armBar: 0.0254, // V1 basket base tube
+  barStart: 0.120, // tube starts 120 mm out from the hinge
   mass: 4, // assumption: rotating assembly mass
   inertia: 0.35, // assumption: principal inertia about the centre of mass, kg m^2
   // Tuned to the field guide 12.3 calibration (3 NECTAR + 3 POLLEN tip, 3 + 2 hold;
   // 8 POLLEN tip, 7 hold): centre of mass height above the pivot along the stop bisector.
-  // Sweep (10 s settle, both HIVEs, pieces piled against the back wall): 0.0215 lets 7 POLLEN creep off
-  // the stop, 0.0225 leaves 3 + 3 stalled part-way; 0.022 meets all four cases. Window about 0.0216-0.0222.
-  // Hold moment m g r sin(30 deg) = 0.43 N m.
-  comRadius: 0.022,
+  // The lower CELL floor increases the lever arm of a resting load.
+  comRadius: 0.0226,
   angularDamping: 0.5, // assumption
   stops: {travel: 0.025, stiffness: 150, damping: 4.5, maxTorque: 12}, // tuning
   alternate: {blue: Math.PI / 3, red: -Math.PI / 3}, // tuning: joint angle of the second stop

@@ -1,4 +1,6 @@
-# Level 2 measurements and assumptions
+# BioBuzzSim measurements and assumptions
+
+The [Level 3 handoff](LEVEL3.md) describes the active physics bridge, scoring, light placement and turn calibration. The original pickup zones, synthetic vision and display-only arcs described below apply to SCRIPTED mode.
 
 This is a logic simulator for team 30450. The timing models drive the devices seen by the robot. None of the measurements here write back to the robot's configuration. The [run guide](README.md) lists overrides.
 
@@ -71,9 +73,9 @@ A tangent perpendicular to the line from the wheel center (X −55.27, Z 277.05 
 | Flywheel | Team-reported 1:1 drive, 72 mm Rhino wheel and six 60 mm steel disks at about 250 g each. The [goBILDA 6,000 RPM motor](https://www.gobilda.com/5203-series-yellow-jacket-motor-1-1-ratio-24mm-length-8mm-rex-shaft-6000-rpm-3-3-5v-encoder/) supplies the nominal 28 ticks/rev. A first-order motor response approximates 2 s to 1,400 ticks/s at 12 V full power. The estimated 40 RPM shot drop equals 18.7 ticks/s. Recovery depends on the actual controller. |
 | Intake and trigger | Both modeled as [goBILDA 1,150 RPM motors](https://www.gobilda.com/5202-series-yellow-jacket-planetary-gear-motor-5-2-1-ratio-24mm-length-6mm-d-shaft-1150-rpm-36mm-gearbox-3-3-5v-encoder/) at 145.1 ticks/rev. The trigger model is provisional. Timing stands in for the Gecko intake, tubing, mixed trigger wheels and final Gecko compression. |
 | Ramps and gate | Both ramp servos must reach the team's lowered commands. The inverted shape and one-sided CAD are abstracted into a deployment fraction. The old gate name resolves for SDK compatibility. It never impedes flow. |
-| Storage and lights | Four internal pieces. Each planned funnel or trigger-exit crossing creates an assumed 55 ms low pulse. The old mouth input stays clear. The robot owns its debounce, color commands and count. Two pieces protruding at the mouth, jams and bounce are outside the model. |
+| Storage and lights | Four internal pieces. Each planned funnel or trigger-exit crossing creates an assumed 55 ms low pulse. The old mouth input stays clear. The robot owns its debounce, color commands and count. BRIDGE mode adds two visible mouth positions. A one-time pickup jam is optional. The two front lights follow the servo output. |
 | Power and mass | Rested supply 12.8 V and effective resistance 0.065 Ω. The team estimated 13.5 V charged and 10 or 9.5 V loaded. Use `volts` for a fixed operating point. The roughly 35 lb chassis estimate remains unverified. |
-| Vision | Synthetic PARK, GARDEN or missing tag observations for both alliances. No projection, occlusion or assumed 30° camera mount is needed. |
+| Vision | SCRIPTED mode uses synthetic PARK, GARDEN or missing observations. BRIDGE mode uses the simulated camera mounts and can decode rendered frames. |
 
 The [FIRST BIOBUZZ manual §9.8](https://ftc-resources.firstinspires.org/ftc/game/manual/#page=74) gives a nominal 2.8 in POLLEN diameter. The [field setup in §10.3.1](https://ftc-resources.firstinspires.org/ftc/game/manual/#page=83) informs the four pieces per flower or garden. [PollenField](src/biobuzz/PollenField.java) uses approximate finite pickup zones in the team's 141.5 in frame, with 5–13 in forward reach and roughly 45° heading tolerance. The model omits loose pieces and hive redistribution.
 

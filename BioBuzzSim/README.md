@@ -1,6 +1,8 @@
 # BioBuzzSim · Team 30450
 
-Level 2 runs the team's competition Java on FTCodeSim 0.3.1-beta. The robot sees FTC motor, servo, voltage, Limelight and sensor interfaces. Mechanism state advances from motor and servo commands. The robot's own controllers decide when to aim, collect, fire and stop.
+Level 3 runs the team's competition Java on FTCodeSim 0.3.1-beta. The robot sees FTC motor, servo, voltage, Limelight and sensor interfaces. Mechanism state advances from motor and servo commands. The robot's own controllers decide when to aim, collect, fire and stop.
+
+See the [Level 3 handoff](LEVEL3.md) for the changes, verification, scoring assumptions and remaining work. If you have the old robot asset, extract [Robot_SFRBioBuzzSim.zip](assets/Robot_SFRBioBuzzSim.zip) in the AdvantageScope user assets directory, then restart AdvantageScope. Keep the existing layout.
 
 ## Run from Android Studio
 
@@ -11,9 +13,9 @@ Use the green Run button with one of the two shared Gradle configurations in `.r
 
 Both load [tuning.properties](tuning.properties) once at launch. Save the file, stop the running configuration and run it again. Starting a new OpMode in an already open Driver Station keeps the old settings. Jacob's original `SimTest.test` remains independent. If the configurations are missing, reopen the project.
 
-## Tune Level 2
+## Tune Level 3
 
-Edit **[BioBuzzSim/tuning.properties](tuning.properties)**. Keep one value per line. The run console prints the applied settings. A Gradle argument such as `-Dbiobuzz.turretRate=760` takes precedence for that launch. Remove old overrides from your run arguments if a file edit seems to do nothing. The existing AdvantageScope layout and robot asset work as they are.
+Edit **[BioBuzzSim/tuning.properties](tuning.properties)**. Keep one value per line. The run console prints the applied settings. A Gradle argument such as `-Dbiobuzz.turretRate=760` takes precedence for that launch. Remove old overrides from your run arguments if a file edit seems to do nothing. The existing AdvantageScope layout works with the Level 3 asset.
 
 | What you see | First change to try |
 |---|---|
@@ -21,6 +23,8 @@ Edit **[BioBuzzSim/tuning.properties](tuning.properties)**. Keep one value per l
 | Turret stops too cleanly | Raise `turretResponseMs` from 90 to 115 for more coasting. Raise `turretDelayMs` from 35 to 50 for later corrections. Test each independently. |
 | Turret holds the wrong angle | Set `encoderSlipDegrees=10` and `slipAfterDegrees=45` for a repeatable sensor fault. Restore `encoderSlipDegrees=0` afterwards. |
 | Drive is slow | Increase `driveAccel` for short runs, `driveForward` or `driveStrafe` for long ones. Check `Battery/volts` for load effects. |
+| Chassis coasts past a turn | Raise `driveTurnBrake` from 16 toward 20. Try 0 to compare the original braking. |
+| Intake needs a jam test | Try `jamOnPickup=3`. Reverse to clear it. Restore 0 afterwards. |
 | Chassis turns slowly | Increase `driveTurn` for sustained rotation or `driveTurnAccel` for the initial turn. |
 | Ramp moves too quickly | Increase `rampDownSeconds` or `rampUpSeconds`. A simulated flower becomes available only when fully down. |
 | Shots fall short | Check actual flywheel speed first. Raise `compression` slightly for more transfer. Compare `Trigger/lastExitMetersPerSec` and the RPM dip. |
@@ -40,7 +44,7 @@ The fault adds an offset to the encoder after the chosen **total distance turned
 
 ## See the animation in AdvantageScope
 
-The new **SFR BioBuzz Sim** asset lives alongside the existing models on this Mac. The launcher leaves the saved UI alone. No CAD reimport is needed.
+The **SFR BioBuzz Sim** asset lives alongside the existing models on this Mac. The launcher leaves the saved UI alone. No CAD reimport is needed.
 
 1. If AdvantageScope was open during installation, reopen it if the new model is missing.
 2. Use **File → Import Layout…** and choose [BioBuzz.json](AdvantageScope/BioBuzz.json). This optional preset copies the original tabs and camera view and changes the sources on the 3D Field tab. Importing a layout reopens the windows. Export your current layout first if you have made changes since this snapshot. [Original.json](AdvantageScope/Original.json) restores the saved snapshot.
@@ -57,7 +61,7 @@ For manual setup on the 2026–2027 FTC field, use these sources in order. Keep 
 | BioBuzz/3D/BlueNectar | Game Piece | Nectar (Blue) |
 | BioBuzz/3D/RedNectar | Game Piece | Nectar (Red) |
 
-The component array drives turret yaw, the linked flower ramp, the flywheel, the intake shaft and five trigger rollers. The robot-relative positions are in metres. Game pieces use field coordinates. Use slow playback for quick feeds. High-speed rollers may appear to reverse or freeze between display frames.
+The 23 poses drive turret yaw, the linked flower ramp, the flywheel, the intake shaft, five trigger rollers, four mecanum wheels and ten color options for the two front floodlights. The robot-relative positions are in metres. Game pieces use field coordinates. Use slow playback for quick feeds. High-speed rollers may appear to reverse or freeze between display frames.
 
 ## Run from the repository root
 
@@ -99,7 +103,7 @@ For a bench check, select Comp TeleOp Blue and start. Hold gamepad 1 right trigg
 
 ## Physics and camera pictures (optional)
 
-By default nothing changes: `physics=SCRIPTED` keeps the pickup zones and display arcs described above. To let the robot, POLLEN, NECTAR, HIVEs and FLOWERs collide for real, install [Node.js](https://nodejs.org) 18 or newer, run this once per clone, then turn the settings on in `tuning.properties`:
+This copy enables `physics=BRIDGE` and `cameraFrames=true` in [tuning.properties](tuning.properties) for both Run buttons. This Mac uses a local Node.js runtime in `BioBuzzSim/.tools/node`. The runtime and installed packages are excluded from Git. On a fresh clone, install [Node.js](https://nodejs.org) 18 or newer and run `./BioBuzzSim/run setup` once. For a run without the helpers, pass both `-Dbiobuzz.physics=SCRIPTED` and `-Dbiobuzz.cameraFrames=false`.
 
 ```sh
 ./BioBuzzSim/run setup
@@ -143,7 +147,11 @@ Look under `RealOutputs/BioBuzz` alongside FTCodeSim's `Mecanum` outputs.
 | Flywheel/lutTicksPerSec, ticksPerSec, power, ready | How did the wheel track the shooting table and recover? The LUT signal excludes manual overrides. |
 | Intake/rollerFraction, rampFraction, rampDown, leftServo, rightServo | Did both ramp commands lower the mechanism before pickup? |
 | Field/contact, remaining | Which pickup zone was available and how many pieces remained? |
-| Lights/position, Battery/volts, Vision/scenario, Scenario | What output and simulation conditions accompanied the event? |
+| Lights/color, Lights/position | Which PWM color did the robot command for both front floodlights? |
+| Drive/wheelRadians | Which way did each wheel spin in front left, front right, back left, back right order? |
+| Storage/withMouth, Physics/mouth, Intake/jammed | Are pieces waiting outside the queue or stalled at the entrance? |
+| Score/Blue/projectedPoints, Score/Red/projectedPoints | What is the estimated score if this period ends now? See [Level 3 assumptions](LEVEL3.md). |
+| Battery/volts, Vision/scenario, Scenario | What output and simulation conditions accompanied the event? |
 
 A physical exit is a piece crossing the trigger-exit beam. With `physics=SCRIPTED` the flight animation is approximate and has no effect on scoring or sensors. The physical count can differ from the robot estimate during debounce, when a sensor fails, or when robot code resets its counter. Compare them after the pulse clears. `shootCycleForce()` checks the launcher alone. The simulator reports readiness at each exit without adding an interlock of its own.
 
@@ -173,8 +181,10 @@ Pass `-Dbiobuzz.NAME=VALUE` after the command. Launch options `auto`, `seconds` 
 | driveTurn, driveTurnAccel | 330, 750 | Angular speed in degrees/s and angular acceleration in degrees/s² |
 | rampDownSeconds, rampUpSeconds | 1.05, 0.95 | Full travel times in seconds |
 | missingHall | false | Set true to disconnect the simulated Hall switch. |
-| physics | SCRIPTED | BRIDGE runs the physics helper. |
-| cameraFrames, cameraFps | false, 20 | Draw camera pictures (needs physics=BRIDGE), and how many per second. |
+| driveTurnBrake | 16 | Extra yaw damping in inverse seconds when the demanded speed drops. |
+| jamOnPickup, jamClearSeconds | 0, 0.15 | Pick a one-time stall by pickup number and set the required reverse duration. |
+| physics | BRIDGE | Runs the physics helper. SCRIPTED uses the original pickup zones and flight arcs. |
+| cameraFrames, cameraFps | true, 20 | Draw camera pictures (needs physics=BRIDGE), and how many per second. |
 | limelightForward/Left/Up/Yaw/Pitch | -0.045, 0, 0.40, 0, 30 | Limelight mount in metres and degrees from the turret pivot (height from the floor). It turns with the turret. |
 | webcamForward/Left/Up/Yaw/Pitch | 0.10, 0, 0.25, 0, -15 | Assumed webcam mount in metres and degrees. |
 
@@ -193,7 +203,7 @@ By default test and live use the working competition code, excluding the team's 
 - `Rig` registers hardware, preserves the shared turret encoder port and connects FTCodeSim's update/reset lifecycle. `Session` provides the SDK stop callback. `SimSession` isolates access to FTCodeSim's package-private live OpMode.
 - `Scenario` validates the inputs. `Drive`, `Battery`, `TurretAxis` and `MechanismMotor` describe the hardware. `FeedTiming` and `PollenFlow` handle transport.
 - `PollenField` owns finite pickup zones. Source indices 0–3 are north, east, south and west flowers. 4–5 are southwest and northeast gardens. -1 means no available source, 6 is the bench. Flowers require a deployed ramp. Each field keeps a `PollenScene` for display across Auto and TeleOp. Flight does not change physical inventory once a piece has crossed the beam.
-- `Signals` observes controller fields by type after initialization and publishes native PsiKit outputs. `MechanismPoses` supplies the nine component transforms. Jam simulation, the two protruding pieces and match scoring remain outside Level 2.
+- `Signals` observes controller fields by type after initialization and publishes native PsiKit outputs. `MechanismPoses` supplies all 23 transforms. `MatchScore` reads the physical pieces and HIVE counters in BRIDGE mode.
 
 See [measurements and assumptions](CALIBRATION.md) for the inputs behind these choices.
 
@@ -205,6 +215,7 @@ The installer is separate from Gradle. The following commands rebuild the asset 
 python3 -m venv BioBuzzSim/build/cad-env
 BioBuzzSim/build/cad-env/bin/python -m pip install numpy==2.0.2 fast-simplification==0.1.12
 BioBuzzSim/build/cad-env/bin/python BioBuzzSim/assets/build_robot.py
+python3 BioBuzzSim/assets/package_robot.py
 ```
 
 The output directory is `BioBuzzSim/build/assets/Robot_SFRBioBuzzSim`. On another Mac, copy this entire folder into the folder shown by **AdvantageScope → Show Assets Folder**. Preserve any unrelated models. The generated preset and original window snapshot stay local and are ignored by Git. Use `python3 BioBuzzSim/assets/layout.py` to generate preset files from the saved macOS layout when it already has a Mecanum source in the BioBuzz 3D field. This script writes only in `BioBuzzSim/AdvantageScope/`.

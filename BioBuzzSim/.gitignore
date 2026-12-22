@@ -1,5 +1,6 @@
 /cad/
 /sim-logs/
 /build/
+/.tools/
 /AdvantageScope/
 **/__pycache__/

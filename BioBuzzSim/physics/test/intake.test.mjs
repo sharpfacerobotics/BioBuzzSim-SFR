@@ -79,3 +79,19 @@ test('POLLEN loose on the floor is taken with the ramp up or down', async () => 
     sim.dispose();
   }
 });
+
+test('a glancing pass, side plate overlap or a ball beyond the rollers cannot produce a pickup', async () => {
+  const sim = await makeSim('none', {x: 0, y: 0, heading: 0});
+  spawnPiece(sim.ctx, 'pollen', at(.25, -.116));
+  spawnPiece(sim.ctx, 'pollen', at(.315, .08));
+  spawnPiece(sim.ctx, 'pollen', at(.25, -.015));
+  const intake = {...on, gripSeconds: .045};
+  for (let i=0; i<4; i++) assert.equal(step(sim, {intake}).taken, 0);
+  step(sim); // lost contact
+  for (let i=0; i<4; i++) assert.equal(step(sim, {intake}).taken, 0);
+  const r = step(sim, {intake});
+  assert.equal(r.taken, 1);
+  assert.ok(Math.abs(r.captured[0][1] + .015) < .002);
+  assert.equal(run(sim, 20, {intake}).pollen.length, 2);
+  sim.dispose();
+});

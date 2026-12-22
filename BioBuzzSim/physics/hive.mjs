@@ -4,7 +4,7 @@
 // Compliant stop pads (tuning) and the centre of mass are tuned to the field guide 12.3
 // calibration; see test/hive.test.mjs.
 
-import {FRICTION, GROUP_HIVE, HIVE, RESTITUTION} from './constants.mjs';
+import {FRICTION, GROUP_HIVE, HIVE, BOUNCE} from './constants.mjs';
 import {IDENTITY, quatConj, rotate, sub} from './geometry.mjs';
 import {cellFrames, HINGE_AXIS, hingeRotation, hiveCellLocalBoxes, hivePivot, insideCellLocal, tagPoses} from './shapes.mjs';
 
@@ -33,7 +33,8 @@ export function buildHive(ctx, alliance) {
     .setAngularDamping(HIVE.angularDamping).setCcdEnabled(true));
   for (const b of hiveCellLocalBoxes(alliance)) {
     world.createCollider(R.ColliderDesc.cuboid(b.half.x, b.half.y, b.half.z).setTranslation(b.center.x, b.center.y, b.center.z)
-      .setRotation(b.quat).setDensity(0).setFriction(FRICTION).setRestitution(RESTITUTION).setCollisionGroups(GROUP_HIVE), body);
+      .setRotation(b.quat).setDensity(0).setFriction(FRICTION).setRestitution(BOUNCE.hive)
+      .setRestitutionCombineRule(R.CoefficientCombineRule.Min).setCollisionGroups(GROUP_HIVE), body);
   }
   const anchor = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(pivot.x, pivot.y, pivot.z));
   const joint = world.createImpulseJoint(R.JointData.revolute({x: 0, y: 0, z: 0}, {x: 0, y: 0, z: 0}, HINGE_AXIS),

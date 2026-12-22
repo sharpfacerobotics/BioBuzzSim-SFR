@@ -26,6 +26,11 @@ gradle.beforeProject { p ->
                     showStandardStreams = p.hasProperty('simStreams')
                 }
                 systemProperties System.properties.findAll { k, v -> k.startsWith('biobuzz.') }
+                // The IDE runs Gradle directly, often with a shorter PATH than Terminal.
+                def localNode = new File(sim, '.tools/node/bin/node')
+                if (localNode.canExecute() && !System.getProperty('biobuzz.node')) {
+                    systemProperty 'biobuzz.node', localNode.absolutePath
+                }
                 systemProperty 'biobuzz.autoOnly', p.hasProperty('simAutoOnly')
                 systemProperty 'biobuzz.revision', p.findProperty('simSnapshot') ?: 'working-tree'
             }

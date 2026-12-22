@@ -12,6 +12,7 @@ class MechanismMotor extends SimMotor {
     private final SimVoltageSensor supply;
     private double position;
     double speed;
+    boolean blocked;
     private double velocityCommand = Double.NaN;
 
     MechanismMotor(double rpm, double tpr, SimVoltageSensor battery, double responseSeconds) {
@@ -56,6 +57,7 @@ class MechanismMotor extends SimMotor {
         double max = available();
         if (regulated) super.setPower(velocityCommand / max);
         double target = targetSpeed(getPower() * max, regulated);
+        if (blocked && target > 0) target = 0;
         double change = (target - speed) * (responseSeconds == 0 ? 1 : -Math.expm1(-dt / responseSeconds));
         position += target * dt - change * responseSeconds;
         speed += change;
@@ -67,6 +69,7 @@ class MechanismMotor extends SimMotor {
     @Override public void reset() {
         super.reset();
         position = speed = 0;
+        blocked = false;
         velocityCommand = Double.NaN;
     }
 
@@ -95,12 +98,14 @@ class MechanismMotor extends SimMotor {
             return Math.max(0, speed) * 2 * Math.PI * .036 / FLYWHEEL_TPR * .46 * scenario.compression;
         }
 
-        void feed() {
+        void feed() { feed(1); }
+
+        void feed(double speedScale) {
             if (speed <= 0) return;
             // Calibrate wheel energy loss at 3000 rpm. Both transferred energy and kinetic
             // energy scale with speed squared. More inertia reduces the fractional drop.
             double drop = Math.min(1, scenario.shotDropRpm / 3000);
-            double fraction = drop * (2 - drop) * scenario.compression * scenario.compression
+            double fraction = drop * (2 - drop) * Math.pow(scenario.compression * speedScale, 2)
                     * REFERENCE_INERTIA / inertia;
             speed *= Math.sqrt(Math.max(0, 1 - fraction));
         }

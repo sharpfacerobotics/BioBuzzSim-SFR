@@ -92,7 +92,7 @@ public class CameraFeedTest {
 
     @Test public void defaultsDrawNoPictures() throws Exception {
         assertFalse(scenario().cameraFrames);
-        assertFalse(Scenario.load(Paths.get("tuning.properties"), new Properties()).cameraFrames);
+        assertFalse(Scenario.load(TESTDATA.resolve("defaults.properties"), new Properties()).cameraFrames);
         assertEquals(20, scenario().cameraFps, 0);
         assertArrayEquals(TagCamera.MOUNT, scenario().limelight, 0);
         assertNull(new Rig(scenario()).cameras);

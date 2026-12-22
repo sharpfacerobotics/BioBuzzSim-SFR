@@ -5,6 +5,10 @@ if [ -x "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java" ]
     export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 fi
 if [ "${1:-}" = setup ]; then
+    if [ -x BioBuzzSim/.tools/node/bin/npm ]; then
+        export PATH="$PWD/BioBuzzSim/.tools/node/bin:$PATH"
+        export npm_config_cache="$PWD/BioBuzzSim/build/npm-cache"
+    fi
     # Once per clone: packages for physics=BRIDGE and cameraFrames=true. Needs Node.js 18 or newer.
     command -v npm >/dev/null || { echo "Install Node.js 18 or newer first: https://nodejs.org" >&2; exit 1; }
     for helper in physics camera; do (cd "BioBuzzSim/$helper" && npm ci --no-audit --no-fund); done

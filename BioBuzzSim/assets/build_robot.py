@@ -29,7 +29,22 @@ PARTS = [
     ("Trigger C", (26.3, 0, 175.25), {98,124,126,259,269}),
     ("Trigger D", (-2.8, 0, 217.15), {34,72,134,231,233,249,379}),
     ("Squish", (-93.9, 0, 217.15), {166,239,321,323,325}),
+    # CAD wheel cores, in FTCodeSim motor order. Include all eleven roller assemblies per wheel.
+    ("Front left",  (127.745, 155.157, 51.997), set(range(1450, 1682))),
+    ("Front right", (127.845,-155.283, 51.997), set(range(512, 744))),
+    ("Back left",  (-127.819, 155.157, 51.933), set(range(744, 976))),
+    ("Back right", (-127.792,-155.283, 51.933), set(range(1216, 1448))),
 ]
+# Each PWM color has a pair of lit diffusers and matching spill on the cover. The
+# 32 mm screw patterns are on the two sloped intake plates, CAD bodies 54 and 255.
+LENSES = [
+    ("RED", (1., .005, .005)), ("ORANGE", (1., .19, .003)), ("YELLOW", (1., .79, .01)),
+    ("SAGE", (.35, .95, .34)), ("GREEN", (.01, 1., .03)), ("AZURE", (.01, .65, 1.)),
+    ("BLUE", (.01, .06, 1.)), ("INDIGO", (.17, .015, .75)), ("VIOLET", (.68, .02, 1.)),
+    ("WHITE", (1., 1., 1.))
+]
+LAMP = (69.881, 0, 227.775)
+PARTS.extend((name, LAMP, set()) for name, _ in LENSES)
 # The working compression guide is 1004. The other two are detached design studies.
 EXCLUDE = {60,82,107,263,978,984,1009,1011}
 ROTATING = {node: i for i, (_, _, ids) in enumerate(PARTS) for node in ids}
@@ -138,6 +153,8 @@ def read_parts():
                 continue  # Replace the old intake wheel pattern in details().
             if part in (4,5,6,7,8) and d["mesh"] in (5,29):
                 color = RUBBER
+            if i in (54, 255):
+                spill(parts, xyz, f, color)
             parts[part].append((xyz, f, color))
     visit(0, np.eye(4))
     return parts
@@ -161,7 +178,118 @@ def ring(center, inner, outer, width, arc=2*np.pi, start=0):
     return (np.array(v)+center)/1000., np.array(f)
 
 
+def spill(parts, xyz, faces, plate_color):
+    """Tint only actual CAD triangles near the two lamps, preserving perforations."""
+    tilt = np.arctan2(11.731, 29.772)
+    normal = np.array([np.sin(tilt),0,np.cos(tilt)])
+    center = np.array([LAMP[0], np.sign(xyz[:,1].mean())*97.606, LAMP[2]])/1000
+    depth = np.einsum('ij,j->i', xyz-center, normal)
+    triangles = xyz[faces[np.max(np.abs(depth[faces]),axis=1) < .00065]]
+    # Clip the spill to concentric circles on the real sheet metal. Long CAD
+    # triangles would otherwise create streaks across the holes and edges.
+    along = np.array([np.cos(tilt),0,-np.sin(tilt)])
+    across = np.array([0,1,0])
+    directions = [np.cos(a)*along + np.sin(a)*across for a in np.arange(20)*np.pi/10]
+    for j, edge in enumerate([.047,.040,.035,.031,.028,.026]):
+        polygons = []
+        for tri in triangles:
+            poly = list(tri)
+            for direction in directions:
+                if not poly:
+                    break
+                clipped = []
+                prev = poly[-1]
+                d0 = np.dot(prev-center,direction) - edge
+                for point in poly:
+                    d1 = np.dot(point-center,direction) - edge
+                    if (d0 < 0) != (d1 < 0):
+                        clipped.append(prev + (point-prev)*d0/(d0-d1))
+                    if d1 < 0:
+                        clipped.append(point)
+                    prev, d0 = point, d1
+                poly = clipped
+            polygons.extend((poly[0],poly[k-1],poly[k]) for k in range(2,len(poly)))
+        assert polygons, 'Recheck the two intake panel mount points'
+        v = np.array(polygons).reshape(-1,3) + normal*(.0002 + .00005*j)
+        f = np.arange(len(v)).reshape(-1,3)
+        strength = min(1, .32+.28*j)
+        for i, (_, color) in enumerate(LENSES, 13):
+            tint = tuple((1-strength)*a + strength*b for a,b in zip(plate_color,color))
+            parts[i].append((v, f, tint+(.2,)))
+
+
+def floodlights(parts):
+    # goBILDA RGB indicators. u runs down the panel, v across, depth along the panel normal.
+    tilt = np.arctan2(11.731, 29.772)
+    c, s = np.cos(tilt), np.sin(tilt)
+    axes = np.array([[c, 0, -s], [0, 1, 0], [s, 0, c]])
+    for y in (-97.606, 97.606):
+        origin = np.array(LAMP) + [0, y, 0]
+
+        def layer(index, outline, bottom, top, color, bevel=0):
+            # A fan around the center preserves the four recessed corner fasteners.
+            xy = np.array(outline)
+            n = len(xy)
+            v = np.vstack((np.c_[xy, np.full(n, bottom)],
+                           np.c_[xy - bevel*np.sign(xy), np.full(n, top)]))
+            v = np.vstack((v, [[0,0,bottom],[0,0,top]]))
+            faces = []
+            for j in range(n):
+                k = (j+1) % n
+                faces.extend([(j,k,n+k), (j,n+k,n+j)])
+                faces.extend([(2*n,k,j), (2*n+1,n+j,n+k)])
+            parts[index].append(((v @ axes + origin)/1000, np.array(faces), color))
+
+        def clipped(a, b, cut):
+            return [(a,b-cut),(a-cut,b),(-a+cut,b),(-a,b-cut),
+                    (-a,-b+cut),(-a+cut,-b),(a-cut,-b),(a,-b+cut)]
+
+        def diffuser(a, b):
+            # Each corner steps around the head of an M4 bolt at (+/-16,+/-16).
+            corner = [(a,11.2),(a-1,12.1),(15,12.1),(13.3,13.3),
+                      (12.1,15),(12.1,b-1),(11.2,b)]
+            return (corner + [(-u,v) for u,v in reversed(corner)] +
+                    [(-u,-v) for u,v in corner] + [(u,-v) for u,v in reversed(corner)])
+
+        def glow(i, radius, z, color):
+            # Soft edge from nested translucent sheets. The stock loader maps each to 20%.
+            angle = np.arange(48)*2*np.pi/48
+            xy = np.stack([np.cos(angle),np.sin(angle)],axis=1)
+            outline = np.sign(xy)*np.sqrt(np.abs(xy))*[radius,radius-.8]
+            v = np.vstack(([0,0,z],np.c_[outline,np.full(len(angle),z)]))
+            f = np.array([(0,j+1,(j+1)%len(angle)+1) for j in range(len(angle))])
+            parts[i].append(((v @ axes + origin)/1000, f, color+(.2,)))
+
+        layer(-1, clipped(21.25,20,3), 0, 6.1, (.018,.023,.029), .45)
+        layer(-1, clipped(20.7,19.55,3), 6.1, 12.2, (.24,.26,.27), .5)
+        layer(-1, diffuser(20.2,19), 12.2, 16.9, (.45,.48,.50), .95)
+        for u in (-16,16):
+            for v in (-16,16):
+                for radius,depth,thick,tint in [(3.55,12.48,.6,RUBBER),(2.7,13,.55,STEEL),
+                                                (1.4,13.35,.2,(.014,.018,.022))]:
+                    vertices, f = ring((u, depth, -v), 0, radius, thick)
+                    parts[-1].append((vertices[:,[0,2,1]]*[1,-1,1] @ axes + origin/1000, f, tint))
+
+        for i, (_, color) in enumerate(LENSES, 13):
+            # Keep a saturated edge and brighten toward a white-hot center. The
+            # standard renderer discards emissive factors but keeps these base colors.
+            layer(i, diffuser(20.56,19.42), 11.9, 17.2, color, .8)
+            for j in range(12):
+                size = 17.9 - j*1.08
+                white = .035 + .94*(j/11)**1.75
+                tint = tuple(c + white*(1-c) for c in color)
+                z = 17.26 + .03*j
+                layer(i, clipped(size,size-.9,max(.9,.5*size-1)), z-.05, z, tint, .03)
+            for j, size in enumerate([26,23.5,21.5,20]):
+                glow(i, size, 16.91+j*.06, color)
+
 def details(parts):
+    floodlights(parts)
+    for i in range(9, 13):
+        axle = np.array(PARTS[i][1])
+        # One narrow band on a roller and a witness mark at the hub show wheel phase.
+        parts[i].append((*ring(axle, 51., 52.15, 7, .14), MARK))
+        parts[i].append((*ring(axle+[0,np.sign(axle[1])*19,0], 17, 34, 1.2, .20), MARK))
     # Six 60 mm inertia discs. Width is estimated from remaining space between the plates.
     axle = np.array(PARTS[2][1])
     for sign in (-1,1):
@@ -216,11 +344,20 @@ def write_glb(path, pieces):
         primitives.append(dict(attributes=dict(POSITION=add(points), NORMAL=add(normals)),
                                material=len(materials)))
         materials.append(dict(doubleSided=True,pbrMetallicRoughness=dict(
-            baseColorFactor=list(color)+[1],metallicFactor=.18,roughnessFactor=.52)))
+            baseColorFactor=list(color) if len(color)==4 else [*color,1],metallicFactor=.18,roughnessFactor=.52)))
+        if len(color) == 4:
+            materials[-1]['alphaMode'] = 'BLEND'
     assert primitives
+    if path.stem.startswith("model_") and int(path.stem[6:]) >= 13:
+        for material in materials:
+            material["emissiveFactor"] = material["pbrMetallicRoughness"]["baseColorFactor"][:3]
     g = dict(asset=dict(version="2.0", generator="SFR BioBuzzSim"),scene=0,scenes=[dict(nodes=[0])],
              nodes=[dict(mesh=0)],meshes=[dict(primitives=primitives)], materials=materials,
              accessors=accessors,bufferViews=views,buffers=[dict(byteLength=len(raw))])
+    # A component with no samples is drawn at its unposed location. Park the
+    # lit overlays below the floor so an unconnected robot shows only the diffusers.
+    if path.stem.startswith("model_") and int(path.stem[6:]) >= 13:
+        g["nodes"][0]["translation"] = [0,0,-4]
     desc = json.dumps(g,separators=(',',':')).encode()
     desc += b' '*(-len(desc)%4)
     path.write_bytes(struct.pack("<4sIII4s",b"glTF",2,28+len(desc)+len(raw),len(desc),b"JSON") +
@@ -230,6 +367,15 @@ def write_glb(path, pieces):
 
 def main():
     DEST.mkdir(parents=True, exist_ok=True)
+    g, _, _ = read_cad()
+    for _, _, ids in PARTS[9:13]:
+        root = min(ids)
+        assert "104mm Mecanum Wheel" in g["nodes"][root]["name"]
+        def assembly(i):
+            yield i
+            for child in g["nodes"][i].get("children", []):
+                yield from assembly(child)
+        assert set(assembly(root)) == ids
     parts = read_parts()
     details(parts)
     config = dict(name="SFR BioBuzz Sim", isFTC=True, rotations=[], position=[0,0,0],
@@ -238,7 +384,10 @@ def main():
     for i,(name,pivot,_) in enumerate(PARTS):
         print(name, end=' ')
         write_glb(DEST / f"model_{i}.glb",parts[i])
-        config["components"].append(dict(zeroedRotations=[],zeroedPosition=[-x/1000 for x in pivot]))
+        base = [-x/1000 for x in pivot]
+        if i >= 13:
+            base[2] += 4
+        config["components"].append(dict(zeroedRotations=[],zeroedPosition=base))
     (DEST / "config.json").write_text(json.dumps(config,indent=2)+"\n")
 
 

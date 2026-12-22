@@ -37,7 +37,7 @@ export function buildRobot(ctx, config) {
     .setRotation(quatAxisAngle(Z_AXIS, config.heading)).enabledTranslations(true, true, false)
     .enabledRotations(false, false, true).setGravityScale(0).setCanSleep(false));
   const collider = world.createCollider(R.ColliderDesc.cuboid(length / 2, width / 2, height / 2)
-    .setMass(mass).setFriction(BUMPER_FRICTION).setRestitution(0).setCollisionGroups(GROUP_ROBOT), body);
+    .setMass(mass).setFriction(BUMPER_FRICTION).setRestitution(0).setRestitutionCombineRule(R.CoefficientCombineRule.Min).setCollisionGroups(GROUP_ROBOT), body);
   const maxForce = TRACTION * mass * -GRAVITY;
   return {
     config, body, collider, maxForce,

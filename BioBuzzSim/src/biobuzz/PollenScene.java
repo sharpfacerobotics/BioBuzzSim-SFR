@@ -62,22 +62,24 @@ final class PollenScene {
         if (r.scenario.supply == Scenario.Supply.BENCH && released.size() > 40) released.remove(0);
     }
 
-    /** Field-frame {x, y, z, vx, vy, vz} of a piece leaving the muzzle, or the mouth when reversing. */
+    /** Field-frame {x, y, z, vx, vy, vz, wx, wy} of a piece leaving the muzzle, or the mouth when reversing. */
     static double[] launch(Rig r, boolean reverse) {
         MotionVector pose = r.drive.getPosition().toFtcCoords(), velocity = r.drive.getVelocity();
         double yaw = pose.theta + (reverse ? 0 : MechanismPoses.yaw(r));
         Pose3d initial = reverse ? path(pose, 5) : muzzle(pose, yaw);
-        double angle = Math.toRadians(r.scenario.exitAngle);
-        double speed = r.flywheel.launchSpeed();
+        double angle = Math.toRadians(r.flow.shots.elevation);
+        double speed = r.flywheel.launchSpeed() * r.flow.shots.speedScale;
         double horizontal = reverse ? .65 : speed * Math.cos(angle);
         double vertical = reverse ? .38 : speed * Math.sin(angle);
         // Inherit chassis translation, rotation around the chassis and rotation around the turret.
         double vx = -velocity.y * INCH - velocity.theta * (initial.getY() - pose.y);
         double vy = velocity.x * INCH + velocity.theta * (initial.getX() - pose.x);
         double tangent = reverse ? 0 : .020 * Math.toRadians(r.turret.ticksPerSecond / TurretAxis.TICKS_PER_DEG);
+        // The wheel contacts the back of the ball and the fixed guide contacts the front.
+        double spin = reverse ? 0 : r.scenario.spinRatio * speed / .0355;
         return new double[] {initial.getX(), initial.getY(), initial.getZ(),
                 vx + horizontal*Math.cos(yaw) - tangent*Math.sin(yaw),
-                vy + horizontal*Math.sin(yaw) + tangent*Math.cos(yaw), vertical};
+                vy + horizontal*Math.sin(yaw) + tangent*Math.cos(yaw), vertical, -spin*Math.sin(yaw), spin*Math.cos(yaw)};
     }
 
     private static final class Flight {
@@ -163,10 +165,22 @@ final class PollenScene {
         return all.toArray(new Pose3d[0]);
     }
 
-    /** Only the pieces inside the funnel. physics=BRIDGE adds them to the helper's free pieces. */
+    static Pose3d waiting(MotionVector robot, double[] p) {
+        return at(robot.x + p[0]*Math.cos(robot.theta) - p[1]*Math.sin(robot.theta),
+                robot.y + p[0]*Math.sin(robot.theta) + p[1]*Math.cos(robot.theta), p[2]);
+    }
+
+    /** Pieces in the funnel and the mouth. physics=BRIDGE adds them to the helper's free pieces. */
     static Pose3d[] carried(Rig rig) {
         List<Pose3d> all = new ArrayList<>(PollenFlow.CAPACITY);
-        addCarried(rig, rig.drive.getPosition().toFtcCoords(), all);
+        MotionVector robot = rig.drive.getPosition().toFtcCoords();
+        addCarried(rig, robot, all);
+        for (int i = 0; i < rig.physics.mouth.size(); i++) {
+            Pose3d piece = waiting(robot, rig.physics.mouth.get(i));
+            if (i == 0 && rig.flow.count < PollenFlow.CAPACITY)
+                piece = collect(robot, piece, rig.flow.pickupProgress(), rig.flow.count);
+            all.add(piece);
+        }
         return all.toArray(new Pose3d[0]);
     }
 

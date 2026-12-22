@@ -42,3 +42,18 @@ for (const color of ['red', 'blue']) {
     }
   });
 }
+
+test('air resistance changes the real bridge trajectory and gives way to rolling resistance', async () => {
+  const sim = await makeSim('none', {x: -1.1, y: 1.2, heading: 0});
+  const shot = {x: -1.1, y: 1.2, z: .31, vx: 1.6, vy: 0, vz: 5};
+  assert.throws(() => step(sim, {launches: [{...shot, dragPerMeter: -1}]}), /dragPerMeter/);
+  step(sim, {launches: [{...shot, dragPerMeter: 0}, {...shot, y: 1.45, dragPerMeter: .1}]});
+  run(sim, 39);
+  const [free, drag] = sim.ctx.pieces;
+  assert.ok(free.body.translation().x > drag.body.translation().x + .025);
+  assert.ok(free.body.translation().z > drag.body.translation().z + .05);
+  run(sim, 120);
+  assert.ok(drag.body.linearDamping() > .2);
+  assert.ok(free.body.linearDamping() > .2);
+  sim.dispose();
+});

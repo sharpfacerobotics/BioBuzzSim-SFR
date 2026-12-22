@@ -1,7 +1,7 @@
 // Fixed field structures as colliders: floor, perimeter wall, the four FLOWERs and the HIVE frame (shapes.mjs).
 // Every collider except the floor is a "structure": the robot reports contact with them.
 
-import {FRICTION, GROUP_DEFAULT, GROUP_FRAME, RESTITUTION} from './constants.mjs';
+import {FRICTION, GROUP_DEFAULT, GROUP_FRAME, BOUNCE} from './constants.mjs';
 import {fieldBoxes} from './shapes.mjs';
 
 /**
@@ -20,7 +20,8 @@ export function addFixedBoxes(ctx, boxes) {
   const body = world.createRigidBody(R.RigidBodyDesc.fixed());
   for (const b of boxes) {
     const desc = R.ColliderDesc.cuboid(b.half.x, b.half.y, b.half.z).setTranslation(b.center.x, b.center.y, b.center.z)
-      .setRotation(b.quat).setFriction(FRICTION).setRestitution(RESTITUTION)
+      .setRotation(b.quat).setFriction(FRICTION).setRestitution(b.part === 'floor' ? BOUNCE.tile : BOUNCE.wall)
+      .setRestitutionCombineRule(R.CoefficientCombineRule.Min)
       .setCollisionGroups(b.part === 'hive-frame' ? GROUP_FRAME : GROUP_DEFAULT);
     const collider = world.createCollider(desc, body);
     if (b.part !== 'floor') ctx.structures.add(collider.handle);

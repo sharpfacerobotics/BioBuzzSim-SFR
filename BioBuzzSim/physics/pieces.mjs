@@ -1,12 +1,12 @@
 // Game pieces: 40 POLLEN and 8 + 8 NECTAR, their starting positions, spawning and listing.
 
 import {FIELD_HALF, FLOWERS, FRICTION, HIVE, HOLLOW_INERTIA, NECTAR_MASS, NECTAR_RADIUS, PIECE_ANGULAR_DAMPING,
-  PIECE_LINEAR_DAMPING, GROUP_DEFAULT, GROUP_RELEASED, POLLEN_MASS, POLLEN_RADIUS, RESTITUTION, WALL_THICKNESS} from './constants.mjs';
+  PIECE_LINEAR_DAMPING, GROUP_DEFAULT, GROUP_RELEASED, POLLEN_MASS, POLLEN_RADIUS, BOUNCE, WALL_THICKNESS} from './constants.mjs';
 import {IDENTITY, r4} from './geometry.mjs';
 import {CELL_HALF_WIDTH, cellFrames, cellToField} from './shapes.mjs';
 
 /** @typedef {'pollen'|'redNectar'|'blueNectar'} Kind */
-/** @typedef {{kind:Kind, body:any, collider:any, released:boolean}} Piece */
+/** @typedef {{kind:Kind, body:any, collider:any, released:boolean, dragPerMeter?:number}} Piece */
 
 const SPEC = {
   pollen: {radius: POLLEN_RADIUS, mass: POLLEN_MASS},
@@ -36,7 +36,7 @@ export function spawnPiece(ctx, kind, at, v, released = false) {
   if (v) desc = desc.setLinvel(v.x, v.y, v.z);
   const body = world.createRigidBody(desc);
   const collider = world.createCollider(R.ColliderDesc.ball(radius).setDensity(0).setFriction(FRICTION)
-    .setRestitution(RESTITUTION).setCollisionGroups(released ? GROUP_RELEASED : GROUP_DEFAULT), body);
+    .setRestitution(BOUNCE.piece).setCollisionGroups(released ? GROUP_RELEASED : GROUP_DEFAULT), body);
   const piece = {kind, body, collider, released};
   ctx.pieces.push(piece);
   return piece;
@@ -108,12 +108,17 @@ export function spawnFieldPieces(ctx, preload = 0, robotY = 0) {
 }
 
 /** Positions of every free piece, grouped for the reply. @param {{pieces: Piece[]}} ctx */
-export function listPieces(ctx) {
+export function listPieces(ctx, rotations = false) {
   /** @type {Record<Kind, number[][]>} */
   const out = {pollen: [], redNectar: [], blueNectar: []};
   for (const piece of ctx.pieces) {
     const t = piece.body.translation();
-    out[piece.kind].push([r4(t.x), r4(t.y), r4(t.z)]);
+    const pose = [r4(t.x), r4(t.y), r4(t.z)];
+    if (rotations) {
+      const q = piece.body.rotation();
+      pose.push(r4(q.w), r4(q.x), r4(q.y), r4(q.z));
+    }
+    out[piece.kind].push(pose);
   }
   return out;
 }

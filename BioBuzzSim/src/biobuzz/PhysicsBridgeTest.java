@@ -48,7 +48,8 @@ public class PhysicsBridgeTest {
 
     @Test public void scriptedIsTheDefaultAndStartsNoHelper() throws Exception {
         assertEquals(Scenario.Physics.SCRIPTED, scenario().physics);
-        assertEquals(Scenario.Physics.SCRIPTED, Scenario.load(Paths.get("tuning.properties"), new Properties()).physics);
+        Path defaults = Paths.get("src", "biobuzz", "testdata", "defaults.properties");
+        assertEquals(Scenario.Physics.SCRIPTED, Scenario.load(defaults, new Properties()).physics);
         assertNull(new Rig(scenario()).physics);
         assertFalse(new Rig(scenario()).drive.bridged);
     }
@@ -215,12 +216,12 @@ public class PhysicsBridgeTest {
                 r.drive.setPosition(new MotionVector(70.75, 120, 0));
                 r.update(.01);
                 assertEquals(Integer.parseInt(preload), r.flow.count);
-                assertEquals("preload " + preload, 40, r.physics.pollen.length + r.flow.count + r.physics.mouth);
+                assertEquals("preload " + preload, 40, r.physics.pollen.length + r.flow.count + r.physics.mouth.size());
                 // Session's automatic Auto preload reseeds with the count it sets.
                 r.flow = new PollenFlow(r.scenario, new PollenField(r.scenario.supply), 4);
                 r.physics.newMatch();
                 r.update(.01);
-                assertEquals(40, r.physics.pollen.length + r.flow.count + r.physics.mouth);
+                assertEquals(40, r.physics.pollen.length + r.flow.count + r.physics.mouth.size());
             } finally {
                 r.close();
             }

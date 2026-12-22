@@ -8,7 +8,7 @@ import {applyStopPads, buildHive, hiveAngle, hiveTags, updateHiveState} from './
 import {cullLost, listPieces, spawnFieldPieces} from './pieces.mjs';
 import {applyDrive, buildRobot, measureContact, placeRobot, robotState} from './robot.mjs';
 import {runIntake} from './intake.mjs';
-import {settleReleased, spawnReleases} from './launch.mjs';
+import {applyPieceMotion, settleReleased, spawnReleases} from './launch.mjs';
 import {scoreSummary} from './scoring.mjs';
 import {r4} from './geometry.mjs';
 
@@ -37,8 +37,9 @@ export function loadRapier() {
 /**
  * @typedef {object} StepInput
  * @property {number} dt
+ * @property {boolean} [rotations]
  * @property {{vx:number,vy:number,omega:number}} drive
- * @property {{power:number,room:number,mouth:import('./intake.mjs').Mouth}} intake
+ * @property {{power:number,room:number,gripSeconds?:number,ramp?:boolean,mouth:import('./intake.mjs').Mouth}} intake
  * @property {import('./launch.mjs').Release[]} launches
  * @property {import('./launch.mjs').Release[]} ejects
  * @property {{x:number,y:number,heading:number}|null} place
@@ -61,6 +62,7 @@ export class Simulation {
     if (this.ctx) this.ctx.world.free();
     const world = new this.R.World({x: 0, y: 0, z: GRAVITY});
     world.timestep = MAX_SUBSTEP;
+    world.maxCcdSubsteps = 4; // resolve a rim hit and a second impact within the same substep
     const ctx = {R: this.R, world, structures: new Set(), pieces: [], hives: [], robot: null};
     buildField(ctx);
     ctx.hives = [buildHive(ctx, 'red'), buildHive(ctx, 'blue')];
@@ -88,33 +90,35 @@ export class Simulation {
     const n = Math.max(1, Math.ceil(input.dt / MAX_SUBSTEP - 1e-9));
     const h = input.dt / n;
     world.timestep = h;
+    const captured = [];
     let contact = false, force = 0;
     for (let i = 0; i < n; i++) {
       applyDrive(robot, input.drive, h);
       for (const hive of ctx.hives) applyStopPads(hive, h);
+      applyPieceMotion(ctx);
       world.step();
       const touch = measureContact(ctx, robot, h);
       contact ||= touch.contact;
       force += touch.force;
       for (const hive of ctx.hives) updateHiveState(hive);
       settleReleased(ctx);
+      runIntake(ctx, robot, input.intake, h, captured);
     }
     robot.contact = contact;
     robot.push = force / n;
     this.t += input.dt;
-    const taken = runIntake(ctx, robot, input.intake);
     cullLost(ctx);
-    return this.reply(taken);
+    return this.reply(captured, input.rotations);
   }
 
-  /** @param {number} taken */
-  reply(taken) {
+  /** @param {number[][]} captured */
+  reply(captured, rotations = false) {
     const ctx = this.ctx;
-    const pieces = listPieces(ctx);
+    const pieces = listPieces(ctx, rotations);
     const hives = {};
     for (const hive of ctx.hives) hives[hive.alliance] = {angle: r4(hiveAngle(hive)), state: hive.state};
     return {
-      ok: true, t: Math.round(this.t * 1e6) / 1e6, robot: robotState(ctx.robot), taken,
+      ok: true, t: Math.round(this.t * 1e6) / 1e6, robot: robotState(ctx.robot), taken: captured.length, captured,
       pollen: pieces.pollen, redNectar: pieces.redNectar, blueNectar: pieces.blueNectar,
       hives, scored: scoreSummary(ctx), tags: this.tags(),
     };

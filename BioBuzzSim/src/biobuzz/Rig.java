@@ -167,15 +167,16 @@ final class Rig implements SimHardwareMechanism {
                 // BRIDGE: the helper flies the piece from the same muzzle state the display arc uses.
                 if (physics == null) scene.release(this, false);
                 else physics.launches.add(PollenScene.launch(this, false));
-                flywheel.feed();
+                flywheel.feed(flow.shots.speedScale);
             }
             if (flow.ejected != ejected) {
                 if (physics == null) scene.release(this, true);
                 else physics.ejects.add(PollenScene.launch(this, true));
             }
-            if (physics != null && flow.collected != collected && scenario.supply != Scenario.Supply.BENCH) physics.mouth--;
+            if (physics != null && flow.collected != collected && scenario.supply != Scenario.Supply.BENCH) physics.mouth.remove(0);
             remaining -= step;
         }
+        intake.blocked = flow.jammed;
         if (physics != null) {
             physics.step(this, dt);
             double[] at = PhysicsWorld.toFtc(drive.getPosition());
@@ -186,6 +187,8 @@ final class Rig implements SimHardwareMechanism {
             }
             vision.see(at[0], at[1], at[2], yaw, physics);
         }
+        // The field hinges need the same sample cadence as the chassis pose.
+        if (Logger.isRunning()) signals.logComponents(this);
         logElapsed += dt;
         if (Logger.isRunning() && logElapsed >= 0.009) {
             signals.log(this);

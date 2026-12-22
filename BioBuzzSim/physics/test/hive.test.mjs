@@ -146,3 +146,16 @@ test('staged NECTAR stay put in the upward CELLs for 10 s', async () => {
   }
   sim.dispose();
 });
+
+test('a tipped HIVE spills its load onto the floor and leaves the opposite cell empty', async () => {
+  for (const color of ['red', 'blue']) {
+    const sim = await makeSim('none', {x: 1.5, y: -1.2});
+    loadCell(sim, color, 3, 3);
+    const result = run(sim, 800);
+    assert.deepEqual(result.scored[color], {tips: 1, cellPollen: 0, cellNectar: 0});
+    assert.equal(result.pollen.length, 3);
+    assert.equal(result[color+'Nectar'].length, 3);
+    for (const p of [...result.pollen,...result[color+'Nectar']]) assert.ok(p[2] < .06);
+    sim.dispose();
+  }
+});

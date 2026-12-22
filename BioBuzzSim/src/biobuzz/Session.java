@@ -30,6 +30,7 @@ final class Session {
                     preload >= 0 ? preload : auto ? 4 : 0);
             if (rig.physics != null) rig.physics.newMatch();
         }
+        if (rig.physics != null) rig.physics.score.begin(auto, rig.signals.alliance, !auto && fromAuto != null);
         fromAuto = auto ? rig.flow : null;
 
         // FTC's requestOpModeStop delegates to a service normally supplied by the Control Hub.

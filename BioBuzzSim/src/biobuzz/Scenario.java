@@ -26,19 +26,21 @@ final class Scenario {
     final double cameraFps;
     // Camera mounts from the turret pivot (limelight) or the chassis centre (webcam): metres forward, left, up; degrees yaw (left +) and pitch (up +).
     final double[] limelight, webcam;
-    final int preload;
+    final int preload, jamOnPickup, shotSeed;
+    final double speedSpreadPercent, pitchSpreadDegrees, feedSpreadPercent;
+    final double jamClearSeconds, intakeGripMs;
     final double pickupSeconds, volts, batteryOhms, spinUp, shotDropRpm, discGrams, compression;
-    final double exitAngle, dragPerMeter, rollerResponseMs;
+    final double exitAngle, dragPerMeter, rollerResponseMs, spinRatio;
     final double turretStart, turretRate, turretMax, turretDelayMs, turretResponseMs, turretDeadband;
     final double encoderSlipDegrees, slipAfterDegrees;
-    final double driveForward, driveStrafe, driveAccel, driveTurn, driveTurnAccel;
+    final double driveForward, driveStrafe, driveAccel, driveTurn, driveTurnAccel, driveTurnBrake;
     final double rampDownSeconds, rampUpSeconds;
     final FeedTiming feed;
     final boolean missingHall;
 
     static Scenario load() throws IOException {
         Scenario s = load(Paths.get("tuning.properties"), System.getProperties());
-        System.out.printf(Locale.ROOT, "BioBuzz Level 2 (tuning.properties)  turret %.0f gain / %.0f deg/s cap, "
+        System.out.printf(Locale.ROOT, "BioBuzz Level 3 (tuning.properties)  turret %.0f gain / %.0f deg/s cap, "
                         + "delay %.0f ms, response %.0f ms, slip %+.1f deg, drive %.0f/%.0f in/s, "
                         + "ramp down/up %.2f/%.2f s, battery %.2f V / %.3f ohm, physics %s, camera frames %s%n",
                 s.turretRate, s.turretMax, s.turretDelayMs, s.turretResponseMs, s.encoderSlipDegrees,
@@ -76,6 +78,10 @@ final class Scenario {
         webcam = mount(p, "webcam", .10, 0, .25, 0, -15);
         preload = Integer.parseInt(p.value("preload", "-1"));
         if (preload < -1 || preload > 4) throw new IllegalArgumentException("preload must be 0..4 or -1 (automatic)");
+        jamOnPickup = Integer.parseInt(p.value("jamOnPickup", "0"));
+        if (jamOnPickup < 0) throw new IllegalArgumentException("jamOnPickup must be >= 0");
+        jamClearSeconds = p.number("jamClearSeconds", .15, .02, 5);
+        intakeGripMs = p.number("intakeGripMs", 45, 0, 500);
         pickupSeconds = p.number("pickupSeconds", 1.5, 0.8, 60);
         boolean uniform = p.has("feedSeconds");
         int burst = Integer.parseInt(p.value("burst", uniform ? "0" : "3"));
@@ -98,6 +104,7 @@ final class Scenario {
         driveAccel = p.number("driveAccel", 260, 1, 1000);
         driveTurn = p.number("driveTurn", 330, 1, 1200);
         driveTurnAccel = p.number("driveTurnAccel", 750, 1, 5000);
+        driveTurnBrake = p.number("driveTurnBrake", 16, 0, 80);
         rampDownSeconds = p.number("rampDownSeconds", 1.05, .05, 10);
         rampUpSeconds = p.number("rampUpSeconds", .95, .05, 10);
         rollerResponseMs = p.number("rollerResponseMs", 35, 0, 500);
@@ -107,6 +114,12 @@ final class Scenario {
         compression = p.number("compression", 1, .5, 1.5);
         exitAngle = p.number("exitAngle", 76, 0, 90);
         dragPerMeter = p.number("dragPerMeter", .035, 0, 1);
+        spinRatio = p.number("spinRatio", 0, -1, 1);
+        shotSeed = Integer.parseInt(p.value("shotSeed", "0"));
+        if (shotSeed < 0) throw new IllegalArgumentException("shotSeed must be >= 0");
+        speedSpreadPercent = p.number("speedSpreadPercent", 0, 0, 20);
+        pitchSpreadDegrees = p.number("pitchSpreadDegrees", 0, 0, 10);
+        feedSpreadPercent = p.number("feedSpreadPercent", 0, 0, 20);
         String hall = p.value("missingHall", "false");
         if (!hall.equals("TRUE") && !hall.equals("FALSE")) throw new IllegalArgumentException("missingHall must be true or false");
         missingHall = Boolean.parseBoolean(hall);

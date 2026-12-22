@@ -9,22 +9,28 @@ final class PollenFlow {
     static final double PULSE = 0.055;
     final Scenario scenario;
     final PollenField field;
+    final ShotModel shots;
     int count, collected, exited, ejected, coldFeeds;
     double queuePulse, exitPulse;
     private double pickup, feed, reverse;
     private int nextExit;
+    boolean jammed;
+    private boolean jamTriggered;
+    private double clearing;
     private int lastSource = -1;
 
     PollenFlow(Scenario scenario, PollenField field, int preload) {
         this.scenario = scenario;
         this.field = field;
+        shots = new ShotModel(scenario);
         count = preload;
         field.scene.start(preload);
     }
 
     int pickupSource() { return lastSource; }
     double pickupProgress() { return Math.max(0, Math.min(1, pickup * CAPACITY / scenario.pickupSeconds)); }
-    double feedProgress() { return Math.max(0, Math.min(1, feed / scenario.feed.delay(nextExit))); }
+    private double feedDelay() { return scenario.feed.delay(nextExit) * shots.feedScale; }
+    double feedProgress() { return Math.max(0, Math.min(1, feed / feedDelay())); }
     double reverseProgress() { return Math.max(0, Math.min(1, reverse * CAPACITY / scenario.pickupSeconds)); }
 
     boolean queueBlocked() {
@@ -44,7 +50,17 @@ final class PollenFlow {
         if (lastSource != source) pickup = 0;
         lastSource = source;
 
-        if (intake < -0.05) {
+        if (jammed) {
+            clearing = intake < -.05 ? clearing + dt : 0;
+            if (clearing + 1e-9 >= scenario.jamClearSeconds) {
+                jammed = false;
+                pickup = 0;
+                return false;
+            }
+            // A blocked intake cannot add a beam edge. Pieces beyond the jam can still fire.
+            if (triggerTicksPerSec <= 0) return false;
+        }
+        if (intake < -0.05 && !jammed) {
             pickup = feed = 0;
             nextExit = 0;
             if (count > 0) {
@@ -66,10 +82,11 @@ final class PollenFlow {
         }
         if (triggerTicksPerSec > 0 && count > 0) {
             // A pause for speed recovery must not teleport a partly fed piece back to the start.
-            pickup = 0;
+            if (scenario.physics != Scenario.Physics.BRIDGE) pickup = 0;
             feed += dt * Math.min(1, triggerTicksPerSec / 2380.0);
-            double delay = scenario.feed.delay(nextExit);
+            double delay = feedDelay();
             if (feed + 1e-9 >= delay) {
+                shots.exit(delay);
                 feed -= delay;
                 nextExit++;
                 count--;
@@ -84,6 +101,11 @@ final class PollenFlow {
             }
         } else if (intake > 0.05 && triggerTicksPerSec == 0 && source >= 0 && count < CAPACITY) {
             pickup += dt * intake;
+            if (!jamTriggered && scenario.jamOnPickup == collected + 1
+                    && pickup >= .2 * scenario.pickupSeconds / CAPACITY) {
+                jammed = jamTriggered = true;
+                return false;
+            }
             if (pickup + 1e-9 >= scenario.pickupSeconds / CAPACITY) {
                 pickup -= scenario.pickupSeconds / CAPACITY;
                 field.take(source);
@@ -95,7 +117,8 @@ final class PollenFlow {
                 if (count == CAPACITY || (source < field.remaining.length && field.remaining[source] == 0)) pickup = 0;
                 queuePulse = PULSE;
             }
-        } else {
+        } else if (scenario.physics != Scenario.Physics.BRIDGE || source < 0) {
+            // A captured ball stays between the rollers during a pause.
             pickup = 0;
         }
         return false;

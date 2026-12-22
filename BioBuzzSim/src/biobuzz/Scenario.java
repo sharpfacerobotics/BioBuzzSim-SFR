@@ -24,7 +24,7 @@ final class Scenario {
     final Physics physics;
     final boolean cameraFrames;
     final double cameraFps;
-    // Robot-relative camera mounts: metres forward, left, up; degrees yaw (left +) and pitch (up +).
+    // Camera mounts from the turret pivot (limelight) or the chassis centre (webcam): metres forward, left, up; degrees yaw (left +) and pitch (up +).
     final double[] limelight, webcam;
     final int preload;
     final double pickupSeconds, volts, batteryOhms, spinUp, shotDropRpm, discGrams, compression;
@@ -72,7 +72,7 @@ final class Scenario {
             throw new IllegalArgumentException("cameraFrames=true needs physics=BRIDGE: the pictures are drawn from the helper's field");
         }
         cameraFps = p.number("cameraFps", 20, 1, 90);
-        limelight = mount(p, "limelight", .15, 0, .30, 0, 30);
+        limelight = mount(p, "limelight", -.045, 0, .40, 0, 30);
         webcam = mount(p, "webcam", .10, 0, .25, 0, -15);
         preload = Integer.parseInt(p.value("preload", "-1"));
         if (preload < -1 || preload > 4) throw new IllegalArgumentException("preload must be 0..4 or -1 (automatic)");

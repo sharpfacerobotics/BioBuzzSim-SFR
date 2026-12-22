@@ -118,7 +118,7 @@ On Windows, run these in Git Bash. If cloning stops with "Filename too long", ru
 
 The HIVE, frame, FLOWER and AprilTag layout follows the game manual's section 9 figures. `physics/constants.mjs` marks every value as printed in the manual, read off a figure, or assumed. The ones that matter most:
 
-- **Camera mounts**, `limelightForward` to `webcamPitch` in `tuning.properties`. Nobody has measured them, and they decide which side Auto shoots from. In `ParallelAutoInsideBlue` the default forward-facing Limelight sees no tags after the audience-wall FLOWER, so `HiveVision` falls back to its position guess and the second volley goes to the lowered CELL. With `limelightYaw=180` the first volley does instead. Measure the real mount before trusting either result.
+- **Camera mounts**, `limelightForward` to `webcamPitch` in `tuning.properties`. The Limelight sits on top of the shooter and turns with the turret. Its position is scaled from a CAD side view, and its angle is the team's estimate of 30° from vertical, taken as looking 30° up. Neither has been measured on the robot. The angle decides which side Auto shoots from: in `ParallelAutoInsideBlue`, 30° and 45° read the HIVE correctly before both volleys, but at 60° the camera misses the tags and `HiveVision` falls back to its position guess. The webcam mount is assumed.
 - **HIVE mass, inertia and balance.** These are tuned to the field guide's tip counts, and the balance that satisfies all four counts is a narrow band.
 - **Tag spacing and frame lean**, read off the figures without a printed number.
 - **Launch speed and angle**, which come from the existing flight settings and have not been checked against real shots.
@@ -175,7 +175,7 @@ Pass `-Dbiobuzz.NAME=VALUE` after the command. Launch options `auto`, `seconds` 
 | missingHall | false | Set true to disconnect the simulated Hall switch. |
 | physics | SCRIPTED | BRIDGE runs the physics helper. |
 | cameraFrames, cameraFps | false, 20 | Draw camera pictures (needs physics=BRIDGE), and how many per second. |
-| limelightForward/Left/Up/Yaw/Pitch | 0.15, 0, 0.30, 0, 30 | Assumed Limelight mount in metres and degrees. |
+| limelightForward/Left/Up/Yaw/Pitch | -0.045, 0, 0.40, 0, 30 | Limelight mount in metres and degrees from the turret pivot (height from the floor). It turns with the turret. |
 | webcamForward/Left/Up/Yaw/Pitch | 0.10, 0, 0.25, 0, -15 | Assumed webcam mount in metres and degrees. |
 
 ## Build isolation

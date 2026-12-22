@@ -179,11 +179,12 @@ final class Rig implements SimHardwareMechanism {
         if (physics != null) {
             physics.step(this, dt);
             double[] at = PhysicsWorld.toFtc(drive.getPosition());
+            double yaw = MechanismPoses.yaw(this);
             if (cameras != null) {
-                cameras.publish(new CameraFeed.Snapshot(physics.time, at[0], at[1], at[2], physics.pollen,
+                cameras.publish(new CameraFeed.Snapshot(physics.time, at[0], at[1], at[2], yaw, physics.pollen,
                         physics.redNectar, physics.blueNectar, physics.redAngle, physics.blueAngle, physics.tags));
             }
-            vision.see(at[0], at[1], at[2], physics);
+            vision.see(at[0], at[1], at[2], yaw, physics);
         }
         logElapsed += dt;
         if (Logger.isRunning() && logElapsed >= 0.009) {

@@ -161,12 +161,12 @@ public class PhysicsBridgeTest {
         // Robot at the origin facing +X. 30 ahead faces us, 34 is behind us, 42 is ahead but faces away.
         List<PhysicsBridge.Tag> tags = Arrays.asList(tag(30, 2, 0, 1.2, -1), tag(34, -2, 0, 1.2, 1), tag(42, 2.2, .1, 1.2, 1));
         TagCamera camera = new TagCamera(TagCamera.MOUNT);
-        List<VisionSource.Sighting> seen = camera.look(0, 0, 0, tags);
+        List<VisionSource.Sighting> seen = camera.look(0, 0, 0, 0, tags);
         assertEquals(1, seen.size());
         VisionSource.Sighting s = seen.get(0);
         assertEquals(30, s.id);
         assertEquals(0, s.tx, 1e-9);
-        double f = 2 - TagCamera.MOUNT[0], dz = 1.2 - TagCamera.MOUNT[2], p = Math.toRadians(TagCamera.MOUNT[4]);
+        double f = 2 - MechanismPoses.PIVOT_X - TagCamera.MOUNT[0], dz = 1.2 - TagCamera.MOUNT[2], p = Math.toRadians(TagCamera.MOUNT[4]);
         assertEquals(Math.toDegrees(Math.atan2(-f * Math.sin(p) + dz * Math.cos(p), f * Math.cos(p) + dz * Math.sin(p))), s.ty, 1e-9);
         assertTrue(s.area > 0 && s.area < 1);
         assertEquals(2, s.robotInTag[2], 1e-9); // distance out of the tag face
@@ -178,15 +178,29 @@ public class PhysicsBridgeTest {
         hw.limelight = vision.camera;
         HiveVision hive = new HiveVision(hw);
         hw.limelight.start();
-        vision.show(view(camera.look(0, 0, 0, tags), 0));
+        vision.show(view(camera.look(0, 0, 0, 0, tags), 0));
         assertEquals(RobotConfig.TipState.PARK, hive.getHiveTipState(RobotConfig.AllianceColor.RED));
         assertEquals(Arrays.asList(30), vision.visibleIds());
-        vision.show(view(camera.look(0, 0, Math.PI, tags), Math.PI));
+        vision.show(view(camera.look(0, 0, Math.PI, 0, tags), Math.PI));
         assertEquals(Arrays.asList(34), vision.visibleIds());
         assertEquals(RobotConfig.TipState.GARDEN, hive.getHiveTipState(RobotConfig.AllianceColor.RED));
-        vision.show(view(camera.look(0, 0, Math.PI / 2, tags), Math.PI / 2));
+        vision.show(view(camera.look(0, 0, Math.PI / 2, 0, tags), Math.PI / 2));
         assertNull(hw.limelight.getLatestResult().getBotpose());
         assertFalse(hw.limelight.getLatestResult().isValid());
+    }
+
+    @Test public void theLimelightTurnsWithTheTurret() {
+        TagCamera camera = new TagCamera(TagCamera.MOUNT);
+        List<PhysicsBridge.Tag> behind = Arrays.asList(tag(34, -2, 0, 1.2, 1));
+        assertTrue(camera.look(0, 0, 0, 0, behind).isEmpty());
+        List<VisionSource.Sighting> seen = camera.look(0, 0, 0, Math.PI, behind);
+        assertEquals(1, seen.size());
+        assertEquals(0, seen.get(0).tx, 1e-9);
+        // Turning the turret moves the camera, not the chassis centre HiveVision asks about.
+        assertEquals(2, seen.get(0).robotInTag[2], 1e-9);
+        // Turned a quarter left: 0.045 m behind the pivot becomes 0.045 m to the right of it.
+        assertArrayEquals(new double[] {MechanismPoses.PIVOT_X, -.045, .40, 90, 30},
+                TagCamera.onChassis(TagCamera.MOUNT, Math.PI / 2), 1e-9);
     }
 
     private static VisionSource.View view(List<VisionSource.Sighting> seen, double heading) {

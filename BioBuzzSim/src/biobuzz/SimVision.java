@@ -86,8 +86,8 @@ final class SimVision {
     }
 
     /** Refresh what the camera sees. Robot pose in the FTC field frame (metres, radians). */
-    void see(double x, double y, double heading, PhysicsWorld world) {
-        show(source.sight(x, y, heading, world));
+    void see(double x, double y, double heading, double turretYaw, PhysicsWorld world) {
+        show(source.sight(x, y, heading, turretYaw, world));
     }
 
     /** botpose is the pose the picture was taken from, so it carries the picture's latency. */

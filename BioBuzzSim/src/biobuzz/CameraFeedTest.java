@@ -29,6 +29,9 @@ public class CameraFeedTest {
     private static final Pose3d[] NONE = new Pose3d[0];
     private static final Path TESTDATA = Paths.get("src", "biobuzz", "testdata");
 
+    /** Turret yaw for the picture tests: off centre, so a camera fixed to the chassis would fail them. */
+    private static final double TURN = .6;
+
     /** The real camera helper once BioBuzzSim/camera/camera.mjs exists; the geometric stand-in before that. */
     static Path camera() {
         Assume.assumeTrue("SKIPPED: camera tests need Node.js on PATH or -Dbiobuzz.node", LineProcess.nodeAvailable());
@@ -49,7 +52,7 @@ public class CameraFeedTest {
 
     private static CameraFeed.Snapshot at(double x, double y, double heading, Pose3d[] pollen, double red, double blue,
                                           List<PhysicsBridge.Tag> tags) {
-        return new CameraFeed.Snapshot(0, x, y, heading, pollen, NONE, NONE, red, blue, tags);
+        return new CameraFeed.Snapshot(0, x, y, heading, TURN, pollen, NONE, NONE, red, blue, tags);
     }
 
     /** The helper's live tags at rest, as the physics bridge reports them. */
@@ -70,7 +73,7 @@ public class CameraFeedTest {
             for (double y = -1.5; y <= 1.5; y += .25) {
                 for (int k = 0; k < 16; k++) {
                     double h = k * Math.PI / 8;
-                    for (VisionSource.Sighting s : geometry.look(x, y, h, tags)) {
+                    for (VisionSource.Sighting s : geometry.look(x, y, h, TURN, tags)) {
                         double range = Math.sqrt(s.robotInTag[0] * s.robotInTag[0] + s.robotInTag[2] * s.robotInTag[2]);
                         if (s.id >= lowId && s.id <= highId && Math.abs(s.tx) < 15 && Math.abs(s.ty) < 12
                                 && range > .8 && range < 2.5) return new double[] {x, y, h};
@@ -154,7 +157,7 @@ public class CameraFeedTest {
             feed.publish(at(pose[0], pose[1], pose[2], NONE, 0, 0, tags));
             CameraFeed.Frame f = feed.awaitFresh(CameraFeed.LIMELIGHT, 5000);
             assertNotNull("No picture: " + feed.failure(), f);
-            List<VisionSource.Sighting> expected = geometry.look(pose[0], pose[1], pose[2], tags);
+            List<VisionSource.Sighting> expected = geometry.look(pose[0], pose[1], pose[2], TURN, tags);
             VisionSource.Sighting want = expected.get(0);
             VisionSource.Sighting got = null;
             for (VisionSource.Sighting s : f.tags) if (s.id == want.id) got = s;
@@ -168,7 +171,7 @@ public class CameraFeedTest {
             // The Limelight mock answers only from that picture, with the picture's own pose and latency.
             SimVision vision = new SimVision(Scenario.Vision.PARK, new CameraTags(feed));
             vision.camera.start();
-            vision.see(9, 9, 9, null);
+            vision.see(9, 9, 9, 9, null);
             LLResult result = vision.camera.getLatestResult();
             assertTrue(result.isValid());
             assertEquals(ids(f), new TreeSet<>(vision.visibleIds()));

@@ -4,35 +4,43 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Geometry VisionSource: which AprilTags a chassis-mounted Limelight 3A sees, and the numbers
+ * Geometry VisionSource: which AprilTags the turret-mounted Limelight 3A sees, and the numbers
  * HiveVision reads from each. Pinhole model, no lens distortion. A tag whose printed face points
  * away from the camera is hidden, which is how a tipped cell hides its cluster. Nothing else
  * occludes (robots, pieces, the HIVE frame).
  *
- * Assumptions, none of them measured on the robot (RobotConfig has no camera pose, and the
- * Limelight pipeline's robot-space offsets are all zero):
- *  - the mount from tuning.properties (default 0.15 m ahead of the chassis centre, 0.30 m up),
- *    fixed to the chassis (not the turret), pitched 30 degrees up so the downward-facing tags
- *    under the HIVE cells come into view (the 30 degrees CALIBRATION.md mentions);
+ * The camera sits on top of the shooter and turns with it (team). Its mount comes from
+ * tuning.properties, measured from the turret pivot. Not measured on the robot:
+ *  - 0.045 m behind the pivot and 0.40 m up, scaled from a CAD side view and the team's 16.83 in height;
+ *  - facing the way the shooter fires, 30 degrees up. The team says about 30 degrees from vertical,
+ *    read here as the tilt of the camera's back plate; the CAD plate is drawn nearer 45;
  *  - Limelight 3A field of view 54.5 by 42 degrees (vendor specification);
  *  - detection to 3.5 m for an 82.55 mm tag at the pipeline's half resolution, and only while the
  *    camera sits within 75 degrees of the tag's face normal.
  */
 final class TagCamera implements VisionSource {
-    /** Default mount: forward, left, up (m), yaw, pitch (degrees). tuning.properties limelight* keys. */
-    static final double[] MOUNT = {.15, 0, .30, 0, 30};
+    /** Default mount from the turret pivot: forward, left, up (m), yaw, pitch (degrees). tuning.properties limelight* keys. */
+    static final double[] MOUNT = {-.045, 0, .40, 0, 30};
     static final double HALF_H = Math.toRadians(54.5 / 2), HALF_V = Math.toRadians(42.0 / 2);
     static final double RANGE = 3.5, MAX_INCIDENCE = Math.toRadians(75);
-    private final double[] mount;
+    private final double[] turretMount;
 
-    TagCamera(double[] mount) { this.mount = mount.clone(); }
+    TagCamera(double[] turretMount) { this.turretMount = turretMount.clone(); }
 
-    @Override public View sight(double x, double y, double heading, PhysicsWorld world) {
-        return new View(look(x, y, heading, world.tags), x, y, heading, 0, true);
+    /** The turret-relative mount as seen from the chassis centre, with the turret turned left by turretYaw radians. */
+    static double[] onChassis(double[] m, double turretYaw) {
+        double c = Math.cos(turretYaw), s = Math.sin(turretYaw);
+        return new double[] {MechanismPoses.PIVOT_X + m[0] * c - m[1] * s, m[0] * s + m[1] * c, m[2],
+                m[3] + Math.toDegrees(turretYaw), m[4]};
     }
 
-    /** Robot pose in the FTC field frame: metres, heading CCW from +X. */
-    List<Sighting> look(double x, double y, double heading, List<PhysicsBridge.Tag> tags) {
+    @Override public View sight(double x, double y, double heading, double turretYaw, PhysicsWorld world) {
+        return new View(look(x, y, heading, turretYaw, world.tags), x, y, heading, 0, true);
+    }
+
+    /** Robot pose in the FTC field frame: metres, heading CCW from +X. Turret yaw in radians, left positive. */
+    List<Sighting> look(double x, double y, double heading, double turretYaw, List<PhysicsBridge.Tag> tags) {
+        double[] mount = onChassis(turretMount, turretYaw);
         double c = Math.cos(heading), s = Math.sin(heading);
         double yaw = Math.toRadians(mount[3]), pitch = Math.toRadians(mount[4]);
         double[] cam = {x + mount[0] * c - mount[1] * s, y + mount[0] * s + mount[1] * c, mount[2]};

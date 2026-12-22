@@ -5,8 +5,8 @@ import java.util.List;
 
 /** Where BRIDGE-mode Limelight results come from: geometry (TagCamera) or decoded pictures (CameraTags). */
 interface VisionSource {
-    /** Robot pose now, in the FTC field frame (metres, radians); the world holds the live tags and pieces. */
-    View sight(double x, double y, double heading, PhysicsWorld world);
+    /** Robot pose and turret yaw now, in the FTC field frame (metres, radians, left positive); the world holds the live tags and pieces. */
+    View sight(double x, double y, double heading, double turretYaw, PhysicsWorld world);
 
     /** One detected tag, in the units HiveVision reads from a Limelight FiducialResult. */
     final class Sighting {

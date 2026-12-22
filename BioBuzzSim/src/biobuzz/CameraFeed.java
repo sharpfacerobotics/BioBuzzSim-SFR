@@ -27,17 +27,18 @@ final class CameraFeed implements AutoCloseable {
 
     /** Immutable world state for one picture. Built on the sim thread, serialised on the camera thread. */
     static final class Snapshot {
-        final double t, x, y, heading, redAngle, blueAngle;
+        final double t, x, y, heading, turretYaw, redAngle, blueAngle;
         final Pose3d[] pollen, redNectar, blueNectar;
         final List<PhysicsBridge.Tag> tags; // null: let the camera helper derive them
         final long nanos = System.nanoTime();
 
-        Snapshot(double t, double x, double y, double heading, Pose3d[] pollen, Pose3d[] redNectar,
+        Snapshot(double t, double x, double y, double heading, double turretYaw, Pose3d[] pollen, Pose3d[] redNectar,
                  Pose3d[] blueNectar, double redAngle, double blueAngle, List<PhysicsBridge.Tag> tags) {
             this.t = t;
             this.x = x;
             this.y = y;
             this.heading = heading;
+            this.turretYaw = turretYaw;
             this.pollen = pollen;
             this.redNectar = redNectar;
             this.blueNectar = blueNectar;
@@ -146,7 +147,7 @@ final class CameraFeed implements AutoCloseable {
     // there and the webcam on the next port. Tests and replays leave them closed.
     private static int port() { return Integer.getInteger("biobuzz.cameraPort", 0); }
 
-    // Mount: robot-relative metres, radians; +yaw left, +pitch up.
+    // Mount: metres from the turret pivot (Limelight) or the chassis centre (webcam), radians; +yaw left, +pitch up.
     private static String camera(String name, int w, int h, double hfov, double vfov, double[] m, String detect) {
         return String.format(Locale.ROOT, "{\"name\":\"%s\",\"width\":%d,\"height\":%d,\"hfovDeg\":%s%s,"
                         + "\"mount\":{\"x\":%s,\"y\":%s,\"z\":%s,\"yaw\":%s,\"pitch\":%s,\"roll\":0},\"detect\":\"%s\"}",
@@ -169,9 +170,12 @@ final class CameraFeed implements AutoCloseable {
 
     private Frame draw(Lens lens, Snapshot s) {
         String name = lens.name;
+        // The Limelight rides on the turret, so its helper gets the turret's pose as its "robot".
+        double turn = name.equals(LIMELIGHT) ? s.turretYaw : 0, pivot = name.equals(LIMELIGHT) ? MechanismPoses.PIVOT_X : 0;
         StringBuilder b = new StringBuilder(2048).append("{\"op\":\"frame\",\"t\":").append(Json.num(s.t))
-                .append(",\"camera\":\"").append(name).append("\",\"robot\":{\"x\":").append(Json.num(s.x))
-                .append(",\"y\":").append(Json.num(s.y)).append(",\"heading\":").append(Json.num(s.heading))
+                .append(",\"camera\":\"").append(name).append("\",\"robot\":{\"x\":").append(Json.num(s.x + pivot * Math.cos(s.heading)))
+                .append(",\"y\":").append(Json.num(s.y + pivot * Math.sin(s.heading)))
+                .append(",\"heading\":").append(Json.num(s.heading + turn))
                 .append("},\"pollen\":").append(points(s.pollen)).append(",\"redNectar\":").append(points(s.redNectar))
                 .append(",\"blueNectar\":").append(points(s.blueNectar)).append(",\"hives\":{\"red\":{\"angle\":")
                 .append(Json.num(s.redAngle)).append("},\"blue\":{\"angle\":").append(Json.num(s.blueAngle))
@@ -190,18 +194,19 @@ final class CameraFeed implements AutoCloseable {
         Map<String, Object> m = d instanceof Map ? Json.object(d) : Collections.<String, Object>emptyMap();
         Object tags = d instanceof List ? d : m.get("tags");
         Object blobs = m.containsKey("blobs") ? m.get("blobs") : m;
-        return new Frame(lens.frames, s, name.equals(LIMELIGHT) ? sightings(tags) : Collections.<VisionSource.Sighting>emptyList(),
+        return new Frame(lens.frames, s, name.equals(LIMELIGHT) ? sightings(tags, s.turretYaw) : Collections.<VisionSource.Sighting>emptyList(),
                 name.equals(WEBCAM) ? blobs(blobs) : Collections.<String, List<double[]>>emptyMap(),
                 Json.number(reply, "ms", Double.NaN));
     }
 
-    private List<VisionSource.Sighting> sightings(Object raw) {
+    private List<VisionSource.Sighting> sightings(Object raw, double turretYaw) {
+        double[] mount = TagCamera.onChassis(limelightMount, turretYaw);
         List<VisionSource.Sighting> out = new ArrayList<>();
         for (Object o : Json.list(raw)) {
             Map<String, Object> t = Json.object(o);
             Map<String, Object> pose = t.get("pose") == null ? Collections.<String, Object>emptyMap() : Json.object(t.get("pose"));
             out.add(new VisionSource.Sighting((int) Json.number(t, "id", -1), Json.number(t, "txDeg", 0),
-                    Json.number(t, "tyDeg", 0), Json.number(t, "ta", 0), robotInTag(pose, limelightMount)));
+                    Json.number(t, "tyDeg", 0), Json.number(t, "ta", 0), robotInTag(pose, mount)));
         }
         return out;
     }

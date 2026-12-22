@@ -14,10 +14,18 @@ final class Scenario {
     enum Supply { FIELD, BENCH, EMPTY }
     enum Vision { PARK, GARDEN, MISSING }
     enum Beams { PLANNED, MISSING, QUEUE_STUCK, EXIT_STUCK }
+    // SCRIPTED keeps the Level 2 zone script and display arcs. BRIDGE hands drive contact, pieces,
+    // HIVEs and tag geometry to the Node helper in BioBuzzSim/physics (see PhysicsBridge).
+    enum Physics { SCRIPTED, BRIDGE }
 
     final Supply supply;
     final Vision vision;
     final Beams beams;
+    final Physics physics;
+    final boolean cameraFrames;
+    final double cameraFps;
+    // Robot-relative camera mounts: metres forward, left, up; degrees yaw (left +) and pitch (up +).
+    final double[] limelight, webcam;
     final int preload;
     final double pickupSeconds, volts, batteryOhms, spinUp, shotDropRpm, discGrams, compression;
     final double exitAngle, dragPerMeter, rollerResponseMs;
@@ -32,9 +40,9 @@ final class Scenario {
         Scenario s = load(Paths.get("tuning.properties"), System.getProperties());
         System.out.printf(Locale.ROOT, "BioBuzz Level 2 (tuning.properties)  turret %.0f gain / %.0f deg/s cap, "
                         + "delay %.0f ms, response %.0f ms, slip %+.1f deg, drive %.0f/%.0f in/s, "
-                        + "ramp down/up %.2f/%.2f s, battery %.2f V / %.3f ohm%n",
+                        + "ramp down/up %.2f/%.2f s, battery %.2f V / %.3f ohm, physics %s, camera frames %s%n",
                 s.turretRate, s.turretMax, s.turretDelayMs, s.turretResponseMs, s.encoderSlipDegrees,
-                s.driveForward, s.driveStrafe, s.rampDownSeconds, s.rampUpSeconds, s.volts, s.batteryOhms);
+                s.driveForward, s.driveStrafe, s.rampDownSeconds, s.rampUpSeconds, s.volts, s.batteryOhms, s.physics, s.cameraFrames);
         return s;
     }
 
@@ -56,6 +64,16 @@ final class Scenario {
         supply = Supply.valueOf(p.value("supply", "FIELD"));
         vision = Vision.valueOf(p.value("vision", "PARK"));
         beams = Beams.valueOf(p.value("beams", "PLANNED"));
+        physics = Physics.valueOf(p.value("physics", "SCRIPTED"));
+        String frames = p.value("cameraFrames", "false");
+        if (!frames.equals("TRUE") && !frames.equals("FALSE")) throw new IllegalArgumentException("cameraFrames must be true or false");
+        cameraFrames = Boolean.parseBoolean(frames);
+        if (cameraFrames && physics != Physics.BRIDGE) {
+            throw new IllegalArgumentException("cameraFrames=true needs physics=BRIDGE: the pictures are drawn from the helper's field");
+        }
+        cameraFps = p.number("cameraFps", 20, 1, 90);
+        limelight = mount(p, "limelight", .15, 0, .30, 0, 30);
+        webcam = mount(p, "webcam", .10, 0, .25, 0, -15);
         preload = Integer.parseInt(p.value("preload", "-1"));
         if (preload < -1 || preload > 4) throw new IllegalArgumentException("preload must be 0..4 or -1 (automatic)");
         pickupSeconds = p.number("pickupSeconds", 1.5, 0.8, 60);
@@ -92,6 +110,11 @@ final class Scenario {
         String hall = p.value("missingHall", "false");
         if (!hall.equals("TRUE") && !hall.equals("FALSE")) throw new IllegalArgumentException("missingHall must be true or false");
         missingHall = Boolean.parseBoolean(hall);
+    }
+
+    private static double[] mount(Inputs p, String name, double forward, double left, double up, double yaw, double pitch) {
+        return new double[] {p.number(name + "Forward", forward, -.5, .5), p.number(name + "Left", left, -.5, .5),
+                p.number(name + "Up", up, 0, 1), p.number(name + "Yaw", yaw, -180, 180), p.number(name + "Pitch", pitch, -90, 90)};
     }
 
     /** Consume recognized file keys even when a command-line value overrides them. */

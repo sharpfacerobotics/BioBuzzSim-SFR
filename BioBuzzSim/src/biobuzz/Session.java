@@ -28,6 +28,7 @@ final class Session {
             int preload = rig.scenario.preload;
             rig.flow = new PollenFlow(rig.scenario, new PollenField(rig.scenario.supply),
                     preload >= 0 ? preload : auto ? 4 : 0);
+            if (rig.physics != null) rig.physics.newMatch();
         }
         fromAuto = auto ? rig.flow : null;
 

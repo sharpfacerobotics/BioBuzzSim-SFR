@@ -56,6 +56,14 @@ final class PollenScene {
     }
 
     void release(Rig r, boolean reverse) {
+        double[] v = launch(r, reverse);
+        released.add(new Flight(at(v[0], v[1], v[2]), v[3], v[4], v[5], r.scenario.dragPerMeter));
+        // The bench has unlimited supply. Bound its display history for long driver sessions.
+        if (r.scenario.supply == Scenario.Supply.BENCH && released.size() > 40) released.remove(0);
+    }
+
+    /** Field-frame {x, y, z, vx, vy, vz} of a piece leaving the muzzle, or the mouth when reversing. */
+    static double[] launch(Rig r, boolean reverse) {
         MotionVector pose = r.drive.getPosition().toFtcCoords(), velocity = r.drive.getVelocity();
         double yaw = pose.theta + (reverse ? 0 : MechanismPoses.yaw(r));
         Pose3d initial = reverse ? path(pose, 5) : muzzle(pose, yaw);
@@ -67,10 +75,9 @@ final class PollenScene {
         double vx = -velocity.y * INCH - velocity.theta * (initial.getY() - pose.y);
         double vy = velocity.x * INCH + velocity.theta * (initial.getX() - pose.x);
         double tangent = reverse ? 0 : .020 * Math.toRadians(r.turret.ticksPerSecond / TurretAxis.TICKS_PER_DEG);
-        released.add(new Flight(initial, vx + horizontal*Math.cos(yaw) - tangent*Math.sin(yaw),
-                vy + horizontal*Math.sin(yaw) + tangent*Math.cos(yaw), vertical, r.scenario.dragPerMeter));
-        // The bench has unlimited supply. Bound its display history for long driver sessions.
-        if (r.scenario.supply == Scenario.Supply.BENCH && released.size() > 40) released.remove(0);
+        return new double[] {initial.getX(), initial.getY(), initial.getZ(),
+                vx + horizontal*Math.cos(yaw) - tangent*Math.sin(yaw),
+                vy + horizontal*Math.sin(yaw) + tangent*Math.cos(yaw), vertical};
     }
 
     private static final class Flight {
@@ -151,6 +158,20 @@ final class PollenScene {
         } else if (rig.scenario.supply == Scenario.Supply.BENCH && pickup > 0) {
             all.add(collect(robot, onRobot(robot, .30, RADIUS), pickup, flow.count));
         }
+        addCarried(rig, robot, all);
+        for (Flight flight : released) all.add(flight.pose);
+        return all.toArray(new Pose3d[0]);
+    }
+
+    /** Only the pieces inside the funnel. physics=BRIDGE adds them to the helper's free pieces. */
+    static Pose3d[] carried(Rig rig) {
+        List<Pose3d> all = new ArrayList<>(PollenFlow.CAPACITY);
+        addCarried(rig, rig.drive.getPosition().toFtcCoords(), all);
+        return all.toArray(new Pose3d[0]);
+    }
+
+    private static void addCarried(Rig rig, MotionVector robot, List<Pose3d> all) {
+        PollenFlow flow = rig.flow;
         for (int j = 0; j < flow.count; j++) {
             double feed = flow.feedProgress();
             Pose3d piece;
@@ -163,8 +184,6 @@ final class PollenScene {
             }
             all.add(piece);
         }
-        for (Flight flight : released) all.add(flight.pose);
-        return all.toArray(new Pose3d[0]);
     }
 
     private static Pose3d collect(MotionVector robot, Pose3d start, double p, int slot) {

@@ -97,6 +97,32 @@ The launcher uses the project's wrapper and Android Studio's bundled JDK on this
 
 For a bench check, select Comp TeleOp Blue and start. Hold gamepad 1 right trigger until four pieces have entered. Allow the queue debounce to finish. Release it, then use gamepad 2 right trigger to test the aim and speed interlocks or Y to exercise the override. Gamepad 1 X reverses. A fresh TeleOp begins empty. Starting TeleOp immediately after Auto carries the remaining physical inventory and depleted field forward. The competition code manages its own estimate separately.
 
+## Physics and camera pictures (optional)
+
+By default nothing changes: `physics=SCRIPTED` keeps the pickup zones and display arcs described above. To let the robot, POLLEN, NECTAR, HIVEs and FLOWERs collide for real, install [Node.js](https://nodejs.org) 18 or newer, run this once per clone, then turn the settings on in `tuning.properties`:
+
+```sh
+./BioBuzzSim/run setup
+./BioBuzzSim/run live -Dbiobuzz.physics=BRIDGE
+./BioBuzzSim/run auto -Dbiobuzz.physics=BRIDGE -Dbiobuzz.cameraFrames=true -Dbiobuzz.cameraPort=5801
+```
+
+- **`physics=BRIDGE`** runs a [Rapier](https://rapier.rs) physics helper in `physics/`. Walls, the HIVE frame's legs and FLOWERs stop the robot, which can drive under the frame, and Pinpoint reads the stopped pose. The intake takes real pieces, FLOWERs only with the ramp down. Launched POLLEN flies, lands and tips HIVEs: 3 NECTAR + 3 POLLEN or 8 POLLEN tip one, 3 + 2 or 7 POLLEN do not. Pushing a structure draws extra current, so `Battery/volts` dips. The Limelight sees only tags in its field of view, and tags move with a tipping HIVE. `vision=PARK` and `GARDEN` then both mean camera on.
+- **`cameraFrames=true`** also draws what the Limelight and the webcam see (`camera/`). Tag and colour results then come only from those pictures, with their real delay. `ElementVision.java` runs unchanged against them through desktop stand-ins for `VisionPortal` and `ColorBlobLocatorProcessor`, which exist only in the simulator's test sources.
+- **`-Dbiobuzz.cameraPort=5801`** shows the Limelight at <http://localhost:5801> and the webcam at <http://localhost:5802>, on this computer only.
+- AdvantageScope uses the same sources as before. New signals are under `BioBuzz/Physics`, `BioBuzz/Camera` and `BioBuzz/Vision/visibleTags`. HIVE angles are numbers only, because AdvantageScope's field model cannot be moved from a log.
+
+### Please check these against the real field and robot
+
+The HIVE, frame, FLOWER and AprilTag layout follows the game manual's section 9 figures. `physics/constants.mjs` marks every value as printed in the manual, read off a figure, or assumed. The ones that matter most:
+
+- **Camera mounts**, `limelightForward` to `webcamPitch` in `tuning.properties`. Nobody has measured them, and they decide which side Auto shoots from. In `ParallelAutoInsideBlue` the default forward-facing Limelight sees no tags after the audience-wall FLOWER, so `HiveVision` falls back to its position guess and the second volley goes to the lowered CELL. With `limelightYaw=180` the first volley does instead. Measure the real mount before trusting either result.
+- **HIVE mass, inertia and balance.** These are tuned to the field guide's tip counts, and the balance that satisfies all four counts is a narrow band.
+- **Tag spacing and frame lean**, read off the figures without a printed number.
+- **Launch speed and angle**, which come from the existing flight settings and have not been checked against real shots.
+
+Pictures have no blur, noise, glare or lens distortion, and the robot itself is not drawn, so real detection range is shorter. Touching pieces of one colour count as one blob.
+
 ## How to read a replay
 
 Look under `RealOutputs/BioBuzz` alongside FTCodeSim's `Mecanum` outputs.
@@ -117,7 +143,7 @@ Look under `RealOutputs/BioBuzz` alongside FTCodeSim's `Mecanum` outputs.
 | Field/contact, remaining | Which pickup zone was available and how many pieces remained? |
 | Lights/position, Battery/volts, Vision/scenario, Scenario | What output and simulation conditions accompanied the event? |
 
-A physical exit is a piece crossing the trigger-exit beam. The flight animation is approximate and has no effect on scoring or sensors. The physical count can differ from the robot estimate during debounce, when a sensor fails, or when robot code resets its counter. Compare them after the pulse clears. `shootCycleForce()` checks the launcher alone. The simulator reports readiness at each exit without adding an interlock of its own.
+A physical exit is a piece crossing the trigger-exit beam. With `physics=SCRIPTED` the flight animation is approximate and has no effect on scoring or sensors. The physical count can differ from the robot estimate during debounce, when a sensor fails, or when robot code resets its counter. Compare them after the pulse clears. `shootCycleForce()` checks the launcher alone. The simulator reports readiness at each exit without adding an interlock of its own.
 
 ## Parameters
 
@@ -145,6 +171,10 @@ Pass `-Dbiobuzz.NAME=VALUE` after the command. Launch options `auto`, `seconds` 
 | driveTurn, driveTurnAccel | 330, 750 | Angular speed in degrees/s and angular acceleration in degrees/s² |
 | rampDownSeconds, rampUpSeconds | 1.05, 0.95 | Full travel times in seconds |
 | missingHall | false | Set true to disconnect the simulated Hall switch. |
+| physics | SCRIPTED | BRIDGE runs the physics helper. |
+| cameraFrames, cameraFps | false, 20 | Draw camera pictures (needs physics=BRIDGE), and how many per second. |
+| limelightForward/Left/Up/Yaw/Pitch | 0.15, 0, 0.30, 0, 30 | Assumed Limelight mount in metres and degrees. |
+| webcamForward/Left/Up/Yaw/Pitch | 0.10, 0, 0.25, 0, -15 | Assumed webcam mount in metres and degrees. |
 
 ## Build isolation
 
@@ -161,7 +191,7 @@ By default test and live use the working competition code, excluding the team's 
 - `Rig` registers hardware, preserves the shared turret encoder port and connects FTCodeSim's update/reset lifecycle. `Session` provides the SDK stop callback. `SimSession` isolates access to FTCodeSim's package-private live OpMode.
 - `Scenario` validates the inputs. `Drive`, `Battery`, `TurretAxis` and `MechanismMotor` describe the hardware. `FeedTiming` and `PollenFlow` handle transport.
 - `PollenField` owns finite pickup zones. Source indices 0–3 are north, east, south and west flowers. 4–5 are southwest and northeast gardens. -1 means no available source, 6 is the bench. Flowers require a deployed ramp. Each field keeps a `PollenScene` for display across Auto and TeleOp. Flight does not change physical inventory once a piece has crossed the beam.
-- `Signals` observes controller fields by type after initialization and publishes native PsiKit outputs. `MechanismPoses` supplies the nine component transforms. Camera frames, jam simulation, the two protruding pieces and scoring physics remain outside Level 2.
+- `Signals` observes controller fields by type after initialization and publishes native PsiKit outputs. `MechanismPoses` supplies the nine component transforms. Jam simulation, the two protruding pieces and match scoring remain outside Level 2.
 
 See [measurements and assumptions](CALIBRATION.md) for the inputs behind these choices.
 

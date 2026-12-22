@@ -4,12 +4,18 @@ cd "$(dirname "$0")/.."
 if [ -x "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java" ]; then
     export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 fi
+if [ "${1:-}" = setup ]; then
+    # Once per clone: packages for physics=BRIDGE and cameraFrames=true. Needs Node.js 18 or newer.
+    command -v npm >/dev/null || { echo "Install Node.js first (brew install node)." >&2; exit 1; }
+    for helper in physics camera; do (cd "BioBuzzSim/$helper" && npm ci --no-audit --no-fund); done
+    exit 0
+fi
 case "${1:-test}" in
     test) suite='biobuzz.*Test' ;;
     tune) suite=biobuzz.TurretBench ;;
     live) suite=biobuzz.Live ;;
     auto) suite=biobuzz.Replay ;;
-    *) echo "Usage: BioBuzzSim/run [test|tune|live|auto] [--auto-only|--full|--committed] [Gradle options]" >&2; exit 2 ;;
+    *) echo "Usage: BioBuzzSim/run [setup|test|tune|live|auto] [--auto-only|--full|--committed] [Gradle options]" >&2; exit 2 ;;
 esac
 if [ "$#" -gt 0 ]; then shift; fi
 scope=competition

@@ -9,6 +9,9 @@ import org.codeblooded.ftcodesim.hardware.devices.*;
 import org.codeblooded.ftcodesim.simulator.SimConfig;
 import org.psilynx.psikit.core.Logger;
 
+import org.firstinspires.ftc.robotcore.external.hardware.camera.WebcamName;
+
+import java.nio.file.Path;
 import java.util.function.BooleanSupplier;
 
 import static org.firstinspires.ftc.teamcode.robot.RobotConfig.*;
@@ -26,6 +29,8 @@ final class Rig implements SimHardwareMechanism {
     final SimServo left = new SimServo(), right = new SimServo();
     final double[] servoPower = new double[2];
     final Signals signals = new Signals();
+    final PhysicsWorld physics; // null unless physics=BRIDGE
+    final CameraFeed cameras; // null unless cameraFrames=true
     PollenFlow flow;
     TurretAxis turret;
     double lightPosition, ramp, logElapsed;
@@ -33,7 +38,12 @@ final class Rig implements SimHardwareMechanism {
     boolean rampDown;
     Runnable beforeStep = () -> {};
 
-    Rig(Scenario scenario) {
+    Rig(Scenario scenario) { this(scenario, PhysicsBridge.SCRIPT, CameraFeed.SCRIPT); }
+
+    Rig(Scenario scenario, Path helper) { this(scenario, helper, CameraFeed.SCRIPT); }
+
+    /** Tests can point BRIDGE and the cameras at other helper scripts. */
+    Rig(Scenario scenario, Path helper, Path camera) {
         this.scenario = scenario;
         battery = new Battery(scenario);
         map = new SimHardwareMap() {
@@ -42,6 +52,8 @@ final class Rig implements SimHardwareMechanism {
         };
         map.register("voltageSensor", battery);
         drive = map.register(new Drive(scenario));
+        physics = scenario.physics == Scenario.Physics.BRIDGE ? new PhysicsWorld(scenario, helper) : null;
+        drive.bridged = physics != null;
         map.register(PINPOINT, new SimPinpoint(drive));
         flywheel = new MechanismMotor.Flywheel(scenario, battery);
         trigger = new MechanismMotor(1150, MechanismMotor.GEARED_TPR, battery, scenario.rollerResponseMs / 1000);
@@ -50,7 +62,15 @@ final class Rig implements SimHardwareMechanism {
             @Override public int getCurrentPosition() { return -(int) Math.round(turret.encoderTicks()); }
             @Override public double getVelocity() { return -turret.ticksPerSecond; }
         };
-        vision = new SimVision(scenario.vision);
+        try {
+            cameras = scenario.cameraFrames ? new CameraFeed(scenario, camera) : null;
+        } catch (RuntimeException e) {
+            physics.close();
+            throw e;
+        }
+        if (cameras != null) DesktopVision.use(cameras);
+        vision = new SimVision(scenario.vision, physics == null ? null
+                : cameras != null ? new CameraTags(cameras) : new TagCamera(scenario.limelight));
         reset();
         map.register(this);
     }
@@ -82,6 +102,8 @@ final class Rig implements SimHardwareMechanism {
         map.register(POLLEN_EXIT_BEAM, beam(() -> flow.exitBlocked()));
         map.register(INTAKE_MOUTH_BEAM, beam(() -> false));
         map.register(LIMELIGHT, vision.camera);
+        // ElementVision's webcam. The desktop VisionPortal stand-in never opens it.
+        map.register(LOGITECH, mock(WebcamName.class, withSettings().stubOnly()));
         ServoImplEx light = mock(ServoImplEx.class, withSettings().stubOnly());
         doAnswer(a -> { lightPosition = a.getArgument(0); return null; }).when(light).setPosition(anyDouble());
         when(light.getPosition()).thenAnswer(a -> lightPosition);
@@ -131,26 +153,48 @@ final class Rig implements SimHardwareMechanism {
         ramp = stroke * stroke * (3 - 2 * stroke);
         rampDown = lowering && stroke >= 1 - 1e-9;
         double servoAmps = 3 * Math.abs(turret.appliedPower) + (oldStroke == stroke ? 0 : 2);
-        battery.step(dt, drive.amps(), intake.amps() + trigger.amps() + flywheel.amps(), servoAmps);
+        double driveAmps = drive.amps() + (physics == null ? 0 : drive.pushAmps(physics.pushNewtons));
+        battery.step(dt, driveAmps, intake.amps() + trigger.amps() + flywheel.amps(), servoAmps);
         double remaining = dt;
         while (remaining > 0) {
             double step = Math.min(remaining, 0.02);
-            int source = flow.field.contact(drive.getPosition(), rampDown);
-            int ejected = flow.ejected;
+            int source = physics == null ? flow.field.contact(drive.getPosition(), rampDown) : physics.source(this);
+            int ejected = flow.ejected, collected = flow.collected;
             PollenScene scene = flow.field.scene;
             scene.advance(step);
             if (flow.step(step, source, intake.rollerFraction(), trigger.getVelocity(), flywheel.getVelocity())) {
                 signals.onExit(this);
-                scene.release(this, false);
+                // BRIDGE: the helper flies the piece from the same muzzle state the display arc uses.
+                if (physics == null) scene.release(this, false);
+                else physics.launches.add(PollenScene.launch(this, false));
                 flywheel.feed();
             }
-            if (flow.ejected != ejected) scene.release(this, true);
+            if (flow.ejected != ejected) {
+                if (physics == null) scene.release(this, true);
+                else physics.ejects.add(PollenScene.launch(this, true));
+            }
+            if (physics != null && flow.collected != collected && scenario.supply != Scenario.Supply.BENCH) physics.mouth--;
             remaining -= step;
+        }
+        if (physics != null) {
+            physics.step(this, dt);
+            double[] at = PhysicsWorld.toFtc(drive.getPosition());
+            if (cameras != null) {
+                cameras.publish(new CameraFeed.Snapshot(physics.time, at[0], at[1], at[2], physics.pollen,
+                        physics.redNectar, physics.blueNectar, physics.redAngle, physics.blueAngle, physics.tags));
+            }
+            vision.see(at[0], at[1], at[2], physics);
         }
         logElapsed += dt;
         if (Logger.isRunning() && logElapsed >= 0.009) {
             signals.log(this);
             logElapsed = 0;
         }
+    }
+
+    /** Stops the Node helpers. The JVM's shutdown hooks do the same for Live and Replay. */
+    void close() {
+        if (cameras != null) cameras.close();
+        if (physics != null) physics.close();
     }
 }

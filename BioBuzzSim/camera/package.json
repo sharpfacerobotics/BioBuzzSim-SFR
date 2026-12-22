@@ -1,0 +1,19 @@
+{
+  "name": "biobuzz-camera",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Software-rendered robot cameras for BioBuzzSim, with detection from the drawn pixels, over JSON lines.",
+  "type": "module",
+  "main": "camera.mjs",
+  "scripts": {
+    "start": "node camera.mjs",
+    "test": "node --test --test-timeout=60000"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "jpeg-js": "0.4.4",
+    "js-aruco2": "2.0.0"
+  }
+}

@@ -8,6 +8,7 @@ import org.psilynx.psikit.core.wpi.math.Pose3d;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.List;
 
 /** Read-only probes. The simulator never uses controller state to decide if a shot can happen. */
 final class Signals {
@@ -70,12 +71,17 @@ final class Signals {
     void log(Rig r) {
         PollenFlow flow = r.flow;
         Logger.recordOutput("BioBuzz/3D/Components", Pose3d.struct, MechanismPoses.sample(r));
-        Logger.recordOutput("BioBuzz/3D/Pollen", Pose3d.struct, flow.field.scene.pollen(r));
-        Logger.recordOutput("BioBuzz/3D/BlueNectar", Pose3d.struct, BLUE_NECTAR);
-        Logger.recordOutput("BioBuzz/3D/RedNectar", Pose3d.struct, RED_NECTAR);
+        if (r.physics == null) {
+            Logger.recordOutput("BioBuzz/3D/Pollen", Pose3d.struct, flow.field.scene.pollen(r));
+            Logger.recordOutput("BioBuzz/3D/BlueNectar", Pose3d.struct, BLUE_NECTAR);
+            Logger.recordOutput("BioBuzz/3D/RedNectar", Pose3d.struct, RED_NECTAR);
+        } else {
+            logPhysics(r);
+        }
         Logger.recordOutput("BioBuzz/Scenario/javaSource", System.getProperty("biobuzz.revision", "working-tree"));
         Logger.recordOutput("BioBuzz/Scenario/beams", r.scenario.beams.name());
         Logger.recordOutput("BioBuzz/Scenario/supply", r.scenario.supply.name());
+        Logger.recordOutput("BioBuzz/Scenario/physics", r.scenario.physics.name());
         out("Scenario/pickupSeconds", r.scenario.pickupSeconds);
         out("Scenario/practiceBurst", r.scenario.feed.burst);
         out("Scenario/feedSeconds", r.scenario.feed.seconds);
@@ -160,6 +166,46 @@ final class Signals {
         Logger.recordOutput("BioBuzz/Vision/scenario", r.scenario.vision.name());
         Logger.recordOutput("BioBuzz/Field/remaining", flow.field.remaining.clone());
         out("Field/contact", flow.field.contact(r.drive.getPosition(), r.rampDown));
+    }
+
+    // The helper's free pieces plus the ones inside the funnel, which only the simulator knows about.
+    // HIVE angles are plain signals: the layout's Components are robot children and the HIVE is
+    // part of AdvantageScope's static field model, so it cannot be posed from a log.
+    private static void logPhysics(Rig r) {
+        PhysicsWorld w = r.physics;
+        Pose3d[] carried = PollenScene.carried(r);
+        Pose3d[] pollen = java.util.Arrays.copyOf(w.pollen, w.pollen.length + carried.length);
+        System.arraycopy(carried, 0, pollen, w.pollen.length, carried.length);
+        Logger.recordOutput("BioBuzz/3D/Pollen", Pose3d.struct, pollen);
+        Logger.recordOutput("BioBuzz/3D/BlueNectar", Pose3d.struct, w.blueNectar);
+        Logger.recordOutput("BioBuzz/3D/RedNectar", Pose3d.struct, w.redNectar);
+        out("Physics/time", w.time);
+        out("Physics/redHiveDegrees", Math.toDegrees(w.redAngle));
+        out("Physics/blueHiveDegrees", Math.toDegrees(w.blueAngle));
+        Logger.recordOutput("BioBuzz/Physics/redHiveState", w.redState);
+        Logger.recordOutput("BioBuzz/Physics/blueHiveState", w.blueState);
+        out("Physics/redTips", w.redTips);
+        out("Physics/blueTips", w.blueTips);
+        Logger.recordOutput("BioBuzz/Physics/contact", w.contact);
+        out("Physics/pushNewtons", w.pushNewtons);
+        out("Physics/pushAmps", r.drive.pushAmps(w.pushNewtons));
+        out("Physics/mouth", w.mouth);
+        List<Integer> ids = r.vision.visibleIds();
+        long[] seen = new long[ids.size()];
+        for (int i = 0; i < seen.length; i++) seen[i] = ids.get(i);
+        Logger.recordOutput("BioBuzz/Vision/visibleTags", seen);
+        CameraFeed c = r.cameras;
+        if (c == null) return;
+        CameraFeed.Frame ll = c.limelight(), cam = c.webcam();
+        out("Camera/limelightFrames", c.frames(CameraFeed.LIMELIGHT));
+        out("Camera/limelightDropped", c.dropped(CameraFeed.LIMELIGHT));
+        out("Camera/webcamFrames", c.frames(CameraFeed.WEBCAM));
+        out("Camera/webcamDropped", c.dropped(CameraFeed.WEBCAM));
+        out("Camera/limelightDrawMs", ll == null ? Double.NaN : ll.drawMs);
+        out("Camera/limelightLatencyMs", ll == null ? Double.NaN : ll.latencyMs);
+        out("Camera/webcamDrawMs", cam == null ? Double.NaN : cam.drawMs);
+        out("Camera/webcamLatencyMs", cam == null ? Double.NaN : cam.latencyMs);
+        Logger.recordOutput("BioBuzz/Camera/alive", c.alive());
     }
 
     private static void out(String key, double value) {

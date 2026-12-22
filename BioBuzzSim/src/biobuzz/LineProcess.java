@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class LineProcess implements AutoCloseable {
     private static final String EOF = "\u0000eof";
     private static final String[] NODE_DIRS = {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"};
+    private static final String NODE = System.getProperty("os.name", "").startsWith("Windows") ? "node.exe" : "node";
     private final String label;
     private final Process process;
     private final BufferedWriter requests;
@@ -89,11 +90,11 @@ final class LineProcess implements AutoCloseable {
             dirs.add(home + "/.volta/bin");
         }
         for (String d : dirs) {
-            File f = new File(d, "node");
+            File f = new File(d, NODE);
             if (f.canExecute()) return f.getAbsolutePath();
         }
         throw new IllegalStateException("The simulator's Node helpers need Node.js 18 or newer, but no 'node' was"
-                + " found on PATH or in " + String.join(", ", NODE_DIRS) + ". Install it (brew install node), pass"
+                + " found on PATH or in " + String.join(", ", NODE_DIRS) + ". Install it from https://nodejs.org, pass"
                 + " -Dbiobuzz.node=/full/path/to/node, or " + fix + ".");
     }
 

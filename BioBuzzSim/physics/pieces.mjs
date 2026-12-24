@@ -1,7 +1,7 @@
 // Game pieces: 40 POLLEN and 8 + 8 NECTAR, their starting positions, spawning and listing.
 
 import {FIELD_HALF, FLOWERS, FRICTION, HIVE, HOLLOW_INERTIA, NECTAR_MASS, NECTAR_RADIUS, PIECE_ANGULAR_DAMPING,
-  PIECE_LINEAR_DAMPING, GROUP_DEFAULT, GROUP_RELEASED, POLLEN_MASS, POLLEN_RADIUS, BOUNCE, WALL_THICKNESS} from './constants.mjs';
+  PIECE_LINEAR_DAMPING, GROUP_PIECE, GROUP_RELEASED, POLLEN_MASS, POLLEN_RADIUS, BOUNCE, WALL_THICKNESS} from './constants.mjs';
 import {IDENTITY, r4} from './geometry.mjs';
 import {CELL_HALF_WIDTH, cellFrames, cellToField} from './shapes.mjs';
 
@@ -36,7 +36,8 @@ export function spawnPiece(ctx, kind, at, v, released = false) {
   if (v) desc = desc.setLinvel(v.x, v.y, v.z);
   const body = world.createRigidBody(desc);
   const collider = world.createCollider(R.ColliderDesc.ball(radius).setDensity(0).setFriction(FRICTION)
-    .setRestitution(BOUNCE.piece).setCollisionGroups(released ? GROUP_RELEASED : GROUP_DEFAULT), body);
+    .setRestitution(Math.max(BOUNCE.piece, ctx.tuning?.floorBounce ?? 0)) // fixed surfaces take the lower of the two values
+    .setCollisionGroups(released ? GROUP_RELEASED : GROUP_PIECE), body);
   const piece = {kind, body, collider, released};
   ctx.pieces.push(piece);
   return piece;
@@ -102,7 +103,13 @@ export function nectarStart(alliance) {
 
 /** Spawn the field set in a fixed order. @param {any} ctx @param {number} [preload] @param {number} [robotY] */
 export function spawnFieldPieces(ctx, preload = 0, robotY = 0) {
-  for (const p of pollenStart(preload, robotY)) spawnPiece(ctx, 'pollen', p);
+  const start = pollenStart(preload, robotY);
+  // Optional intake drill. Move existing sideline pieces, preserving inventory.
+  const row = ctx.tuning.intakeRow;
+  for (let i = 0; i < row; i++) {
+    start[start.length-1-i] = {x: 1, y: -1 + (i-(row-1)/2)*.07344, z: POLLEN_RADIUS};
+  }
+  for (const p of start) spawnPiece(ctx, 'pollen', p);
   for (const p of nectarStart('red')) spawnPiece(ctx, 'redNectar', p);
   for (const p of nectarStart('blue')) spawnPiece(ctx, 'blueNectar', p);
 }

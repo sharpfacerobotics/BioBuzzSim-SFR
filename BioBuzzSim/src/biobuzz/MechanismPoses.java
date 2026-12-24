@@ -11,7 +11,8 @@ final class MechanismPoses {
     static final double PIVOT_X = -.050880;
     static final double RELEASE_Z = .298903;
 
-    static final int FIRST_WHEEL = 9, FIRST_LAMP = 13, FIRST_HIVE = 23;
+    static final int FIRST_WHEEL = 9, FIRST_LAMP = 13, FIRST_HIVE = 23, FIRST_WALL = 25;
+    static final int FRAME = 37, FIRST_FLOWER = 38;
     private static final LightColor[] COLORS = { LightColor.RED, LightColor.ORANGE, LightColor.YELLOW,
             LightColor.SAGE, LightColor.GREEN, LightColor.AZURE, LightColor.BLUE, LightColor.INDIGO,
             LightColor.VIOLET, LightColor.WHITE };
@@ -51,22 +52,47 @@ final class MechanismPoses {
                 wheel(-.127819, .155157, .051933, w[2]),
                 wheel(-.127792, -.155283, .051933, w[3])
         };
-        Pose3d[] parts = java.util.Arrays.copyOf(moving, FIRST_HIVE + 2);
+        Pose3d[] parts = java.util.Arrays.copyOf(moving, FIRST_FLOWER + 4);
         LightColor selected = color(r.lightPosition);
         for (int i = 0; i < COLORS.length; i++) parts[FIRST_LAMP+i] = COLORS[i] == selected ? LIT : DARK;
         double[] robot = PhysicsWorld.toFtc(r.drive.getPosition());
-        parts[FIRST_HIVE] = hive(robot, .32375, r.physics == null ? 0 : r.physics.blueAngle);
-        parts[FIRST_HIVE+1] = hive(robot, -.32375, r.physics == null ? 0 : r.physics.redAngle);
+        double frameYaw = r.physics == null ? 0 : r.physics.frameYaw;
+        Pose3d chassis = new Pose3d(robot[0], robot[1], 0, new Rotation3d(0,0,robot[2]));
+        parts[FRAME] = new Pose3d(0,0,0,new Rotation3d(0,0,frameYaw)).relativeTo(chassis);
+        Pose3d[] flowers = r.physics == null ? MatchScore.restingFlowers() : r.physics.flowers;
+        for (int i=0; i<flowers.length; i++) parts[FIRST_FLOWER+i] = flowers[i].relativeTo(chassis);
+        parts[FIRST_HIVE] = hive(robot, frameYaw, .32375, r.physics == null ? 0 : r.physics.blueAngle);
+        parts[FIRST_HIVE+1] = hive(robot, frameYaw, -.32375, r.physics == null ? 0 : r.physics.redAngle);
+        for (int i=0; i<12; i++) {
+            parts[FIRST_WALL+i] = wall(robot, i, r.physics == null ? null : r.physics.walls[i]);
+        }
         return parts;
     }
 
-    // The saved Components source is robot-relative. Undo the chassis pose so the
-    // pivot stays in field space. Rapier's hinge axis is field -Y (physics/shapes.mjs).
-    static Pose3d hive(double[] robot, double y, double angle) {
+    // Each hinge is fixed in the frame's local axes. Compose the support
+    // rotation before cancelling the robot heading for the Components source.
+    static Pose3d hive(double[] robot, double frameYaw, double y, double angle) {
         double c = Math.cos(robot[2]), s = Math.sin(robot[2]);
-        double dx = -robot[0], dy = y - robot[1];
+        double dx = -Math.sin(frameYaw)*y - robot[0], dy = Math.cos(frameYaw)*y - robot[1];
         return new Pose3d(c*dx + s*dy, -s*dx + c*dy, 1.1165,
-                new Rotation3d(0, -angle, -robot[2]));
+                new Rotation3d(0, -angle, frameYaw-robot[2]));
+    }
+
+    // Match assets/build_field.py and the FTC V1 perimeter CAD centers.
+    static Pose3d wall(double[] robot, int i, double[] motion) {
+        int side = i/3;
+        double normal = side < 2 ? -1.803 : 1.803;
+        double along = (i%3-1)*1.189;
+        double dx = (side%2 == 0 ? normal : along) - robot[0];
+        double dy = (side%2 == 0 ? along : normal) - robot[1];
+        double yaw = -robot[2];
+        if (motion != null) {
+            dx += motion[0];
+            dy += motion[1];
+            yaw += motion[2];
+        }
+        double c = Math.cos(robot[2]), s = Math.sin(robot[2]);
+        return new Pose3d(c*dx + s*dy, -s*dx + c*dy, 0, new Rotation3d(0,0,yaw));
     }
 
     private static Pose3d wheel(double x, double y, double z, double radians) {

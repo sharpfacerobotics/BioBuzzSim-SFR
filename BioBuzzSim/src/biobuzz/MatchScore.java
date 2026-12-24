@@ -3,6 +3,7 @@ package biobuzz;
 import org.firstinspires.ftc.teamcode.robot.RobotConfig.AllianceColor;
 import org.psilynx.psikit.core.Logger;
 import org.psilynx.psikit.core.wpi.math.Pose3d;
+import org.psilynx.psikit.core.wpi.math.Rotation3d;
 
 /**
  * End-of-period projection for one simulated robot. FIRST BIOBUZZ manual §§9.2 and 10.5.
@@ -65,16 +66,24 @@ final class MatchScore {
         return dx*dx + dy*dy <= r*r;
     }
 
-    private void count(Pose3d[] pieces, double radius, Side nectar) {
+    static Pose3d[] restingFlowers() {
+        Pose3d[] poses = new Pose3d[FLOWERS.length];
+        for (int i=0; i<poses.length; i++) poses[i] = new Pose3d(FLOWERS[i][0],FLOWERS[i][1],0,Rotation3d.kZero);
+        return poses;
+    }
+
+    private void count(Pose3d[] pieces, double radius, Side nectar, Pose3d[] mounts) {
         for (Pose3d p : pieces) {
             double x = p.getX(), y = p.getY(), z = p.getZ();
             if (garden(x,y,radius)) blue.garden++;
             if (garden(-x,-y,radius)) red.garden++;
             // Approximate cylindrical scoring volume between the middle and upper rings.
-            double dz = Math.max(0, Math.max(.100 - z, z - .536));
-            if (dz > radius) continue;
-            for (int i = 0; i < FLOWERS.length; i++) {
-                double dr = Math.max(0, Math.hypot(x - FLOWERS[i][0], y - FLOWERS[i][1]) - .05075);
+            for (int i = 0; i < mounts.length; i++) {
+                if (Math.abs(x-mounts[i].getX()) > .25 || Math.abs(y-mounts[i].getY()) > .25) continue;
+                Pose3d local = p.relativeTo(mounts[i]);
+                z = local.getZ();
+                double dz = Math.max(0, Math.max(.100 - z, z - .536));
+                double dr = Math.max(0, Math.hypot(local.getX(),local.getY()) - .05075);
                 if (dr*dr + dz*dz > radius*radius) continue;
                 Bin bin = flowers[i];
                 bin.count++;
@@ -87,6 +96,10 @@ final class MatchScore {
     }
 
     void update(double x, double y, double heading, Pose3d[] pollen, Pose3d[] redNectar, Pose3d[] blueNectar) {
+        update(x, y, heading, pollen, redNectar, blueNectar, restingFlowers());
+    }
+
+    void update(double x, double y, double heading, Pose3d[] pollen, Pose3d[] redNectar, Pose3d[] blueNectar, Pose3d[] mounts) {
         if (Double.isNaN(startX)) { startX = x; startY = y; }
         moved |= Math.hypot(x - startX, y - startY) > .005;
         if (alliance != null) {
@@ -100,9 +113,9 @@ final class MatchScore {
         }
         red.flowers = blue.flowers = red.bottom = blue.bottom = red.garden = blue.garden = 0;
         for (Bin b : flowers) b.reset();
-        count(pollen, .0355, null);
-        count(redNectar, .0455, red);
-        count(blueNectar, .0455, blue);
+        count(pollen, .0355, null, mounts);
+        count(redNectar, .0455, red, mounts);
+        count(blueNectar, .0455, blue, mounts);
         for (Bin b : flowers) {
             if (b.owner != null) b.owner.flowers += b.count;
             if (b.bottom != null) b.bottom.bottom++;

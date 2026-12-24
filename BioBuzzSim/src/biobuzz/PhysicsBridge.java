@@ -65,10 +65,28 @@ final class PhysicsBridge implements AutoCloseable {
      * PollenScene does, so x, y must be the robot's real starting pose.
      */
     List<Tag> place(boolean reset, double x, double y, double heading, boolean pieces, int preload) {
-        String robot = "{\"length\":0.4064,\"width\":0.4064,\"height\":0.33,\"mass\":14.5,\"x\":" + Json.num(x)
+        return place(reset, x, y, heading, pieces, preload, "", 14.5);
+    }
+
+    /** The init request's optional physics settings. */
+    static String tuning(Scenario s, int seed) {
+        return ",\"tuning\":{\"floorBounce\":" + Json.num(s.floorBounce) + ",\"rollDecel\":" + Json.num(s.rollDecel)
+                + ",\"floorScatter\":" + Json.num(s.floorScatter)
+                + ",\"wallSpring\":" + Json.num(s.wallSpring)
+                + ",\"frameSpring\":" + Json.num(s.frameSpring)
+                + ",\"flowerSpring\":" + Json.num(s.flowerSpring)
+                + ",\"chassisRestitution\":" + Json.num(s.chassisRestitution)
+                + ",\"hiveStuckPercent\":" + Json.num(s.hiveStuckPercent)
+                + ",\"hiveExtraTorqueNm\":" + Json.num(s.hiveExtraTorqueNm)
+                + ",\"hiveImpactScale\":" + Json.num(s.hiveImpactScale)
+                + ",\"intakeRow\":" + s.intakeRow + ",\"seed\":" + seed + "}";
+    }
+
+    List<Tag> place(boolean reset, double x, double y, double heading, boolean pieces, int preload, String tuning, double massKg) {
+        String robot = "{\"length\":0.4064,\"width\":0.4064,\"height\":0.33,\"mass\":" + Json.num(massKg) + ",\"x\":" + Json.num(x)
                 + ",\"y\":" + Json.num(y) + ",\"heading\":" + Json.num(heading) + "}";
         Map<String, Object> reply = request("{\"op\":\"" + (reset ? "reset" : "init") + "\",\"robot\":" + robot
-                + ",\"pieces\":\"" + (pieces ? "field" : "none") + "\",\"preload\":" + preload + "}");
+                + ",\"pieces\":\"" + (pieces ? "field" : "none") + "\",\"preload\":" + preload + tuning + "}");
         Object protocol = reply.get("protocol");
         if (protocol != null && !PROTOCOL.equals(protocol)) {
             throw new IllegalStateException("Physics helper speaks " + protocol + ", this simulator expects " + PROTOCOL);

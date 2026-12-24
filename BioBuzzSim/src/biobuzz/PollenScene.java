@@ -17,7 +17,7 @@ final class PollenScene {
     // Robot-relative X and Z, from trigger exit back along the feed path to the mouth.
     private static final double[][] PATH = {
             {MechanismPoses.PIVOT_X, .213}, {-.043, .139}, {.007, .084},
-            {.079, .061}, {.194, .045}, {.265, RADIUS}
+            {.079, .061}, {.151, .045}, {.265, RADIUS}
     };
     private final List<Flight> released = new ArrayList<>();
     private int preloads = -1;
@@ -153,12 +153,12 @@ final class PollenScene {
                 for (int j = 0; j < remaining; j++) {
                     int index = zone < 4 ? j : j + 4 - remaining;
                     Pose3d piece = staged(zone, index, j == 0 ? 0 : p);
-                    if (j == 0 && p > 0) piece = collect(robot, piece, p, flow.count);
+                    if (j == 0 && p > 0) piece = collect(robot, piece, p, flow);
                     all.add(piece);
                 }
             }
         } else if (rig.scenario.supply == Scenario.Supply.BENCH && pickup > 0) {
-            all.add(collect(robot, onRobot(robot, .30, RADIUS), pickup, flow.count));
+            all.add(collect(robot, onRobot(robot, .30, RADIUS), pickup, flow));
         }
         addCarried(rig, robot, all);
         for (Flight flight : released) all.add(flight.pose);
@@ -176,10 +176,8 @@ final class PollenScene {
         MotionVector robot = rig.drive.getPosition().toFtcCoords();
         addCarried(rig, robot, all);
         for (int i = 0; i < rig.physics.mouth.size(); i++) {
-            Pose3d piece = waiting(robot, rig.physics.mouth.get(i));
-            if (i == 0 && rig.flow.count < PollenFlow.CAPACITY)
-                piece = collect(robot, piece, rig.flow.pickupProgress(), rig.flow.count);
-            all.add(piece);
+            double[] p = rig.physics.mouth.get(i);
+            all.add(waiting(robot, i == 0 ? entering(p, rig.flow) : p));
         }
         return all.toArray(new Pose3d[0]);
     }
@@ -200,9 +198,19 @@ final class PollenScene {
         }
     }
 
-    private static Pose3d collect(MotionVector robot, Pose3d start, double p, int slot) {
-        if (p < .28) return interpolate(start, path(robot, 4), p/.28);
-        return path(robot, 4 - (4-slot)*(p-.28)/.72);
+    // Use the same advancing centre for contact with a following ball and for the display.
+    static double[] entering(double[] p, PollenFlow flow) {
+        if (flow.pickupProgress() <= 0 || flow.count >= PollenFlow.CAPACITY) return p;
+        Pose3d local = collect(new MotionVector(0,0,0), at(p[0],p[1],p[2]), flow.pickupProgress(), flow);
+        return new double[]{local.getX(), local.getY(), local.getZ(), 0, 0, 0};
+    }
+
+    private static Pose3d collect(MotionVector robot, Pose3d start, double p, PollenFlow flow) {
+        double distance = p*p*(3-2*p);
+        if (distance < .28) return interpolate(start, path(robot, 4), distance/.28);
+        // Track the moving tail of the queue across a simultaneous shot.
+        double slot = Math.max(0, flow.count - flow.feedProgress());
+        return path(robot, 4 - (4-slot)*(distance-.28)/.72);
     }
 
     // Keep the native field's Nectar visible. Hive tipping is still a scenario input.

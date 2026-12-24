@@ -1,0 +1,1 @@
+# SDL includes standard gamepad mappings. Add optional custom SDL mappings here, one per line.

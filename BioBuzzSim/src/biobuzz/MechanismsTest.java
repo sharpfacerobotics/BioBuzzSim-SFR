@@ -43,6 +43,27 @@ public class MechanismsTest {
         assertFalse(f.exitBlocked());
     }
 
+    @Test public void continuousFeedPreservesTheMeasuredBurstAndHandlesSimultaneousBeams() {
+        Scenario s = scenario("supply", "BENCH", "burst", "3");
+        PollenFlow f = new PollenFlow(s, new PollenField(s.supply), 4);
+        int[] times = {175, 342, 742, 1042, 1217, 1384};
+        for (int ms = 1; ms <= 1600; ms++) {
+            int source = f.collected < 2 ? PollenField.SOURCES.length : -1;
+            if (f.step(.001, source, 1, 2380, 1400)) assertEquals(times[f.exited-1], ms);
+        }
+        assertEquals(6, f.exited);
+        assertEquals(0, f.count);
+
+        // Both beams can trip in the same update when transport rates match.
+        s = scenario("pickupSeconds", "0.8", "feedSeconds", "0.8");
+        f = new PollenFlow(s, new PollenField(s.supply), 2);
+        for (int i = 0; i < 20; i++) f.step(.01, 0, 1, 2380, 1400);
+        assertTrue(f.exitBlocked() && f.queueBlocked());
+        assertEquals(2, f.count);
+        assertEquals(1, f.exited);
+        assertEquals(1, f.collected);
+    }
+
     @Test public void practiceCadenceAndReload() {
         assertEquals(3, scenario().feed.burst);
         double[] spans = {.7000, .7017, .8667, 1.0000, 1.1016};
@@ -130,6 +151,23 @@ public class MechanismsTest {
         assertEquals(-RobotConfig.MIN_TURRET_TICKS, hw.turretEncoder.getCurrentPosition(), 1);
     }
 
+    @Test public void flywheelEncoderMeasuresInStepsButTheWheelSpinsContinuously() {
+        MechanismMotor.Flywheel motor = new Rig(scenario()).flywheel;
+        motor.speed = 1489;
+        assertEquals(1480, motor.getVelocity(), 0);
+        double launch = motor.launchSpeed();
+        motor.speed = 1491;
+        assertEquals(1500, motor.getVelocity(), 0);
+        assertEquals(launch * 1491 / 1489, motor.launchSpeed(), 1e-9);
+        motor.speed = 1511;
+        assertEquals(1520, motor.getVelocity(), 0);
+        motor.speed = -1511;
+        assertEquals(-1520, motor.getVelocity(), 0);
+        motor = new Rig(scenario("flywheelStepTicksPerSec", "0")).flywheel;
+        motor.speed = 1491.25;
+        assertEquals(1491.25, motor.getVelocity(), 0);
+    }
+
     @Test public void realLauncherAndTriggerReachReadinessAndRecover() {
         Rig rig = new Rig(scenario("preload", "4"));
         RobotHardware hw = new RobotHardware();
@@ -145,11 +183,12 @@ public class MechanismsTest {
         assertFalse(trigger.fire(true, false));
         assertFalse(trigger.fire(false, true));
         assertTrue(trigger.fire(true, true));
-        double before = rig.flywheel.getVelocity();
+        double before = rig.flywheel.speed;
         for (int i = 0; i < 18; i++) stepRollers(rig);
         assertEquals(4, rig.flow.count);
         for (int i = 0; i < 5; i++) stepRollers(rig);
-        assertEquals(before * 40 / 3000, before - hw.launchMotorPollen.getVelocity(), .01);
+        assertEquals(before * 40 / 3000, before - rig.flywheel.speed, .01);
+        assertEquals(0, hw.launchMotorPollen.getVelocity() % 20, 0);
         assertEquals(3, rig.flow.count);
         trigger.stopFiring();
         for (int i = 0; i < 50; i++) {

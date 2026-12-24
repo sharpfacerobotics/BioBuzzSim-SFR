@@ -23,7 +23,7 @@ class MechanismMotor extends SimMotor {
         ratedTicksPerSec = rpm * tpr / 60;
     }
 
-    private double available() { return ratedTicksPerSec * supply.getVoltage() / 12; }
+    double available() { return ratedTicksPerSec * supply.getVoltage() / 12; }
 
     @Override public void setPower(double power) {
         velocityCommand = Double.NaN;
@@ -75,27 +75,48 @@ class MechanismMotor extends SimMotor {
 
     static final class Flywheel extends MechanismMotor {
         private static final double REFERENCE_INERTIA = inertia(1500);
+        // Bearing and belt drag at the motor, in ticks/s of lost free speed: stuck until STATIC, then KINETIC
+        // plus a share that grows with speed, set so that flywheelHoldPower holds 1400 ticks/s.
+        private static final double STATIC = 320, KINETIC = 252, HOLD_SPEED = 1400, HOLD_VOLTS = 12.5;
         private final Scenario scenario;
+        private final double drag;
         final double inertia;
 
         // Six steel discs treated as solid cylinders, plus an estimated wheel and rotor.
         private static double inertia(double grams) { return .5 * (grams / 1000) * .030 * .030 + .000070; }
 
         Flywheel(Scenario s, SimVoltageSensor battery) {
-            // tau = spinUp / -ln(1 - 1400 / (2800 - 252)) at 12 V for the reference stack.
-            super(6000, FLYWHEEL_TPR, battery, s.spinUp / -Math.log1p(-1400.0 / 2548)
+            // tau = spinUp / -ln(1 - 1400 / top speed) at 12 V for the reference stack.
+            super(6000, FLYWHEEL_TPR, battery, s.spinUp / -Math.log1p(-HOLD_SPEED * drag(s) / (2800 - KINETIC))
                     * inertia(s.discGrams) / REFERENCE_INERTIA);
             scenario = s;
+            drag = drag(s);
             inertia = inertia(s.discGrams);
         }
 
-        @Override double targetSpeed(double command, boolean regulated) {
-            return regulated ? command : Math.copySign(Math.max(0, Math.abs(command) - 252), command);
+        // Simulate the encoder at the hardware boundary. The rotor keeps its actual speed.
+        @Override public double getVelocity() {
+            double step = scenario.flywheelStepTicksPerSec;
+            return step == 0 ? speed : Math.copySign(Math.round(Math.abs(speed) / step) * step, speed);
         }
 
-        // 72 mm Rhino at 1:1. Effective transfer calibrated approximately to the practice arc.
+        /** Command ticks/s needed per ticks/s held, above the constant part. */
+        private static double drag(Scenario s) {
+            return (s.flywheelHoldPower * 2800 * HOLD_VOLTS / 12 - KINETIC) / HOLD_SPEED;
+        }
+
+        @Override double targetSpeed(double command, boolean regulated) {
+            // The hub's velocity loop adds whatever power the drag takes, up to what the battery can give.
+            double effort = regulated ? available() : Math.abs(command);
+            double held = !regulated && speed == 0 && effort < STATIC ? 0 : Math.max(0, effort - KINETIC) / drag;
+            return Math.copySign(regulated ? Math.min(Math.abs(command), held) : held, command);
+        }
+
+        // Fraction of rim speed transferred by the 72 mm Rhino and stationary
+        // guide. Fitted to practice entry height with the measured launch geometry.
+        static final double TRANSFER = .488;
         double launchSpeed() {
-            return Math.max(0, speed) * 2 * Math.PI * .036 / FLYWHEEL_TPR * .46 * scenario.compression;
+            return Math.max(0, speed) * 2 * Math.PI * .036 / FLYWHEEL_TPR * TRANSFER * scenario.compression;
         }
 
         void feed() { feed(1); }

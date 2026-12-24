@@ -123,9 +123,10 @@ final class Drive extends SimulatedMecanum {
         c.staticVelocityRegion = 1;
         c.staticFriction = .5;
         c.nominalVoltage = 12;
-        c.maxAcceleration = s.driveAccel;
+        double massScale = 14.5 / s.robotMassKg;
+        c.maxAcceleration = s.driveAccel * massScale;
         c.turnNaturalDeceleration = 2.5;
-        c.maxTurnAccel = Math.toRadians(s.driveTurnAccel);
+        c.maxTurnAccel = Math.toRadians(s.driveTurnAccel) * massScale;
         c.maxAngularVelocity = Math.toRadians(s.driveTurn);
         c.field = SeasonField.BIOBUZZ;
         c.robotGeometry = new RobotGeometry(16, 16, 0, -2);

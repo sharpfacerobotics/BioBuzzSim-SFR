@@ -25,18 +25,24 @@ final class PhysicsWorld implements AutoCloseable {
     private final boolean fieldPieces;
     List<PhysicsBridge.Tag> tags = new ArrayList<>();
     static final int MOUTH_CAPACITY = 2;
-    // Robot-relative positions of the two pieces waiting to cross the queue beam.
+    final Funnel funnel;
+    int intakeContacts, peakContacts;
+    // Robot-relative {x,y,z,vx,vy,vz} before the queue beam.
     final List<double[]> mouth = new ArrayList<>(MOUTH_CAPACITY);
     final List<double[]> launches = new ArrayList<>(), ejects = new ArrayList<>();
     Pose3d[] pollen = NONE, redNectar = NONE, blueNectar = NONE;
     double time, pushNewtons, redAngle, blueAngle;
     String redState = "rest", blueState = "rest";
-    boolean contact;
-    int steps, redTips, blueTips;
+    boolean contact, slipping, redStuck, blueStuck, redMiscalibrated, blueMiscalibrated;
+    double frameImpulse, frameYaw, maxWallFlexMm;
+    Pose3d[] flowers = MatchScore.restingFlowers();
+    double[][] walls = new double[12][3];
+    int steps, redTips, blueTips, hiveSticks;
     private boolean started, fresh = true;
     private MotionVector placed, teleport;
 
     PhysicsWorld(Scenario scenario, Path script) {
+        funnel = new Funnel(scenario);
         bridge = PhysicsBridge.start(script);
         // BENCH keeps its endless scripted supply at the mouth. EMPTY means nothing to collect.
         fieldPieces = scenario.supply == Scenario.Supply.FIELD;
@@ -57,25 +63,25 @@ final class PhysicsWorld implements AutoCloseable {
     /** Flow source for this substep: the bench, or the mouth when the helper delivered POLLEN. */
     int source(Rig r) {
         if (r.scenario.supply == Scenario.Supply.BENCH) return PollenField.SOURCES.length;
-        return !mouth.isEmpty() ? PollenField.SOURCES.length : -1;
+        return !mouth.isEmpty() && !funnel.enteringPair() ? PollenField.SOURCES.length : -1;
     }
 
     void step(Rig r, double dt) {
         Drive drive = r.drive;
         MotionVector pose = drive.getPosition();
         if (fresh || !started) {
-            seed(pose, r.flow.count);
+            seed(r, pose);
         } else if (moved(pose, placed)) {
             // Robot code moved FTCodeSim's true pose (Pinpoint setPosition at init). The protocol's
             // "place" moves the box and keeps every piece.
             teleport = pose;
         }
         double[] at = toFtc(pose);
-        if (!r.flow.jammed && r.intake.rollerFraction() < -.05) {
+        if (!r.flow.jammed && r.flow.pickupProgress() == 0 && r.intake.rollerFraction() < -.05) {
             // Reversing pushes back out anything still waiting in the mouth.
             for (int i = 0; i < mouth.size(); i++) {
                 double[] out = PollenScene.launch(r, true);
-                Pose3d start = PollenScene.waiting(drive.getPosition().toFtcCoords(), mouth.get(i));
+                Pose3d start = PollenScene.waiting(pose.toFtcCoords(), mouth.get(i));
                 out[0] = start.getX();
                 out[1] = start.getY();
                 out[2] = start.getZ();
@@ -108,14 +114,18 @@ final class PhysicsWorld implements AutoCloseable {
             teleport = null;
         }
         steps++;
-        settleMouth(dt * Math.max(0, r.intake.rollerFraction()));
+        funnel.step(mouth, r.flow, r.intake.rollerFraction(), dt);
         read(r, reply);
     }
 
     // init the first time, reset afterwards. The protocol's reset also restores the starting pieces.
-    private void seed(MotionVector pose, int onBoard) {
+    private void seed(Rig r, MotionVector pose) {
         double[] at = toFtc(pose);
-        tags = bridge.place(started, at[0], at[1], at[2], fieldPieces, Math.min(PollenFlow.CAPACITY, onBoard));
+        tags = bridge.place(started, at[0], at[1], at[2], fieldPieces, Math.min(PollenFlow.CAPACITY, r.flow.count),
+                PhysicsBridge.tuning(r.scenario, r.flow.shots.seed), r.scenario.robotMassKg);
+        funnel.reset();
+        intakeContacts = peakContacts = hiveSticks = 0;
+        redStuck = blueStuck = false;
         started = true;
         fresh = false;
         mouth.clear();
@@ -129,41 +139,47 @@ final class PhysicsWorld implements AutoCloseable {
         return Math.hypot(a.x - b.x, a.y - b.y) > .02 || Math.abs(Math.IEEEremainder(a.theta - b.theta, 2 * Math.PI)) > 2e-4;
     }
 
-    private void settleMouth(double travel) {
-        // Slide into the opening from the actual point of contact. Preserve left/right order.
-        boolean firstLeft = mouth.size() == 2 && mouth.get(0)[1] >= mouth.get(1)[1];
-        for (int i=0; i<mouth.size(); i++) {
-            double[] p = mouth.get(i);
-            double lateral = mouth.size() == 1 ? 0 : ((i == 0) == firstLeft ? .042 : -.042);
-            double dx = .245-p[0], dy = lateral-p[1], dz = .0355-p[2];
-            double length = Math.sqrt(dx*dx + dy*dy + dz*dz);
-            double fraction = Math.min(1, .75 * travel / Math.max(1e-9,length));
-            p[0] += dx*fraction;
-            p[1] += dy*fraction;
-            p[2] += dz*fraction;
-        }
-    }
-
     private void read(Rig r, Map<String, Object> reply) {
         time = Json.number(reply, "t", time);
         Map<String, Object> robot = Json.object(reply.get("robot"));
         double x = Json.number(robot, "x", 0), y = Json.number(robot, "y", 0), h = Json.number(robot, "heading", 0);
         double vx = Json.number(robot, "vx", 0), vy = Json.number(robot, "vy", 0);
         contact = Boolean.TRUE.equals(robot.get("contact"));
+        slipping = Boolean.TRUE.equals(robot.get("slipping"));
+        frameImpulse = Json.number(reply, "frameImpulse", 0);
+        frameYaw = Json.number(reply, "frameYaw", 0);
+        flowers = reply.get("flowers") == null ? MatchScore.restingFlowers() : pieces(reply.get("flowers"));
+        if (flowers.length != 4) throw new IllegalStateException("Expected four flower poses");
+        // Publish a new immutable set so a delayed camera frame keeps its own wall poses.
+        walls = new double[12][3];
+        maxWallFlexMm = 0;
+        if (reply.get("walls") != null) {
+            List<Object> poses = Json.list(reply.get("walls"));
+            if (poses.size() != walls.length) throw new IllegalStateException("Expected twelve wall panels");
+            for (int i=0; i<walls.length; i++) {
+                List<Object> panel = Json.list(poses.get(i));
+                for (int j=0; j<3; j++) walls[i][j] = ((Number) panel.get(j)).doubleValue();
+                maxWallFlexMm = Math.max(maxWallFlexMm, 1000*Math.hypot(walls[i][0], walls[i][1]));
+            }
+        }
         pushNewtons = Math.max(0, Json.number(robot, "pushNewtons", 0));
         placed = toPedro(x, y, h);
         r.drive.place(placed, new MotionVector(vy * INCH, -vx * INCH, Json.number(robot, "omega", 0)), contact);
+        intakeContacts = (int) Json.number(reply, "intakeContacts", 0);
+        peakContacts = Math.max(peakContacts, intakeContacts);
         Pose3d[] captured = pieces(reply.get("captured"));
         int taken = (int) Json.number(reply, "taken", 0);
         if (taken < 0 || taken + mouth.size() > MOUTH_CAPACITY) throw new IllegalStateException("Invalid intake count");
         for (int i=0; i<taken; i++) {
             if (i >= captured.length) { // Older helpers report only the count.
-                mouth.add(new double[] {.265,0,.0355});
+                mouth.add(new double[] {.265,0,.0355,0,0,0});
                 continue;
             }
             double dx = captured[i].getX()-x, dy = captured[i].getY()-y;
-            mouth.add(new double[] {dx*Math.cos(h) + dy*Math.sin(h), -dx*Math.sin(h) + dy*Math.cos(h), captured[i].getZ()});
+            double[] next = {dx*Math.cos(h) + dy*Math.sin(h), -dx*Math.sin(h) + dy*Math.cos(h), captured[i].getZ(), 0, 0, 0};
+            mouth.add(next);
         }
+        if (taken == 2 && Boolean.TRUE.equals(reply.get("intakePair"))) funnel.pair(mouth, r.flow);
         pollen = pieces(reply.get("pollen"));
         redNectar = pieces(reply.get("redNectar"));
         blueNectar = pieces(reply.get("blueNectar"));
@@ -174,6 +190,13 @@ final class PhysicsWorld implements AutoCloseable {
             Map<String, Object> red = Json.object(Json.object(hives).get("red")), blue = Json.object(Json.object(hives).get("blue"));
             redAngle = Json.number(red, "angle", 0);
             blueAngle = Json.number(blue, "angle", 0);
+            boolean redNow = Boolean.TRUE.equals(red.get("stuck")), blueNow = Boolean.TRUE.equals(blue.get("stuck"));
+            if (redNow && !redStuck) hiveSticks++;
+            if (blueNow && !blueStuck) hiveSticks++;
+            redMiscalibrated = Boolean.TRUE.equals(red.get("miscalibrated"));
+            blueMiscalibrated = Boolean.TRUE.equals(blue.get("miscalibrated"));
+            redStuck = redNow;
+            blueStuck = blueNow;
             redState = String.valueOf(red.get("state"));
             blueState = String.valueOf(blue.get("state"));
         }
@@ -184,7 +207,7 @@ final class PhysicsWorld implements AutoCloseable {
             redTips = score.red.tips;
             blueTips = score.blue.tips;
         }
-        score.update(x, y, h, pollen, redNectar, blueNectar);
+        score.update(x, y, h, pollen, redNectar, blueNectar, flowers);
     }
 
     private static void readSide(MatchScore.Side side, Map<String,Object> raw) {

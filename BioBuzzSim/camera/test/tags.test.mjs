@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {hiveBoxes, tagPoses} from '../../physics/shapes.mjs';
 import {detectTags} from '../tag-detect.mjs';
+import {mountedBoxes} from '../scene.mjs';
+import {FLOWERS} from '../../physics/constants.mjs';
 import {draw, HIGH, LEVEL, LIMELIGHT, SIZE, tagFacingX} from './helpers.mjs';
 
 const DEG = 180 / Math.PI;
@@ -11,6 +13,29 @@ const look = (robot, world, mount) => {
   return detectTags(canvas, canvas.k, SIZE);
 };
 const ids = (found) => found.map((t) => t.id);
+
+test('camera geometry follows frame yaw and the translation and tilt of each flower', () => {
+  const hives = {red:{angle:-.7}, blue:{angle:.1}};
+  const yaw = .027, lean = .04;
+  const flowers = FLOWERS.map(f => [f.x+.03,f.y,0,Math.cos(lean/2),0,Math.sin(lean/2),0]);
+  const rest = mountedBoxes({hives});
+  const moved = mountedBoxes({hives, frameYaw:yaw, flowers});
+  const seen = new Set();
+  rest.forEach(({center,part},i) => {
+    const {x,y,z} = center;
+    const p = moved[i].center;
+    if (part === 'flower') {
+      const f = FLOWERS.find(f => Math.hypot(f.x-x,f.y-y) < .15);
+      seen.add(f);
+      near(p.x, f.x+.03+(x-f.x)*Math.cos(lean)+z*Math.sin(lean), 1e-7, 'flower X');
+      near(p.z, z*Math.cos(lean)-(x-f.x)*Math.sin(lean), 1e-7, 'flower Z');
+    } else {
+      near(p.x, x*Math.cos(yaw)-y*Math.sin(yaw), 1e-7, 'support and baskets X');
+      near(p.y, x*Math.sin(yaw)+y*Math.cos(yaw), 1e-7, 'support and baskets Y');
+    }
+  });
+  assert.equal(seen.size,4);
+});
 
 for (const distance of [1, 2]) {
   test(`a tag ${distance} m ahead, 0.2 m right and 0.1 m up is found where it is`, () => {
@@ -77,4 +102,17 @@ test('tags left out of a request are taken from the HIVE angles', () => {
   const robot = {x: 1.4, y: -0.44, heading: Math.PI};
   const tags = [...tagPoses('red', 0), ...tagPoses('blue', 0)];
   assert.deepEqual(look(robot, {tags: undefined}), look(robot, {tags}));
+});
+
+test('camera keeps the hinge at rest without frame yaw and follows a displaced wall panel', () => {
+  const robot = {x: 1.4, y: -.44, heading: Math.PI};
+  const hives = {red: {angle: 0}, blue: {angle: 0}};
+  const tags = [...tagPoses('red', 0), ...tagPoses('blue', 0)];
+  assert.deepEqual(draw(LIMELIGHT, robot, {hives,tags:undefined}).words, draw(LIMELIGHT,robot,{hives,tags}).words);
+  const at = {x:1.3,y:0,heading:0}, mount = {...LEVEL,z:.35};
+  const walls = Array.from({length:12}, () => [0,0,0]);
+  const rest = draw(LIMELIGHT,at,{walls},mount);
+  walls[7][0] = .04;
+  const flex = draw(LIMELIGHT,at,{walls},mount);
+  assert.ok(flex.words.some((v,i) => v !== rest.words[i]));
 });

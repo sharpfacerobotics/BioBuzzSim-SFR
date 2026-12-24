@@ -127,23 +127,31 @@ function fromZ(d) {
 }
 
 /**
- * The shared HIVE frame (manual fig 9-8, apex lean read off fig 9-10): at each Y end a triangle of a base
- * bar on the tiles along X and two legs to the apex; a crossbar joins the apexes. Nothing else stands
- * between the triangles, so robots drive under along X. @returns {Box[]}
+ * FTC V1 am-5854, measured in the same assembly as the AdvantageScope component.
+ * The full width/depth dimensions include the feet. The 1.9 mm horizontal flange
+ * is below the chassis. Only the folded lip, end brackets and leaning tubes block it.
+ * @returns {Box[]}
  */
 export function hiveFrameBoxes() {
-  const b = HIVE.beam / 2, out = [];
+  const out = [], b = HIVE.beam / 2;
+  const beam = (half, center, q) => out.push(box('hive-frame',half,center,q));
   for (const ey of [-1, 1]) {
-    const footY = ey * HIVE.frameWidth / 2, apex = {x: 0, y: ey * HIVE.apexY, z: HIVE.pivotHeight};
-    out.push(box('hive-frame', {x: HIVE.frameDepth / 2 + b, y: b, z: b}, {x: 0, y: footY, z: b}));
+    // am-5878 folded sheet. The taller end brackets extend beyond the lip.
+    beam({x:.4712,y:.006,z:.0273}, {x:0,y:ey*.6172,z:.0273});
     for (const fx of [-1, 1]) {
-      const foot = {x: fx * HIVE.frameDepth / 2, y: footY, z: 0};
-      const d = {x: apex.x - foot.x, y: apex.y - foot.y, z: apex.z - foot.z}, len = Math.hypot(d.x, d.y, d.z);
-      out.push(box('hive-frame', {x: b, y: b, z: len / 2},
-        {x: foot.x + d.x / 2, y: foot.y + d.y / 2, z: d.z / 2}, fromZ({x: d.x / len, y: d.y / len, z: d.z / len})));
+      beam({x:.029,y:.0238,z:.026}, {x:fx*(HIVE.frameDepth/2-.029),y:ey*.6023,z:.028});
+      // The tubes meet the top block below the bearing. Their axes lean
+      // toward the centre along both X and Y.
+      const axis = {x:-fx*.394655, y:-ey*.241922, z:.886409};
+      beam({x:b,y:b,z:.581025}, {x:fx*.24215,y:ey*.464,z:.5285}, fromZ(axis));
     }
+    beam({x:.0388,y:.0413,z:.0602}, {x:0,y:ey*.308,z:1.063});
   }
-  out.push(box('hive-frame', {x: b, y: HIVE.apexY + b, z: b}, {x: 0, y: 0, z: HIVE.pivotHeight}));
+  beam({x:b,y:.305,z:b}, {x:0,y:0,z:1.0528});
+  // Two inclined center sign panels can deflect a shot through the frame.
+  for (const side of [-1,1]) {
+    beam({x:.0016,y:.383,z:.082}, {x:side*.074,y:0,z:.941}, hingeRotation(side*.419));
+  }
   return out;
 }
 
@@ -159,7 +167,7 @@ function ring(at, q, hole, z0, z1) {
 }
 
 /** One FLOWER (manual fig 9-12, simplified to boxes). Local u faces the retrieval opening. */
-function flowerBoxes(flower) {
+export function flowerBoxes(flower) {
   const yaw = Math.atan2(flower.open[1], flower.open[0]);
   const q = quatAxisAngle(Z_AXIS, yaw), c = Math.cos(yaw), s = Math.sin(yaw);
   const at = (u, v, z) => ({x: flower.x + u * c - v * s, y: flower.y + u * s + v * c, z});
@@ -180,7 +188,7 @@ function flowerBoxes(flower) {
   return out;
 }
 
-/** Floor slab (top at z = 0), perimeter wall, FLOWERs and the HIVE frame: everything that never moves. @returns {Box[]} */
+/** Floor slab (top at z = 0), perimeter wall, FLOWERs and the HIVE frame: at their resting poses. @returns {Box[]} */
 export function fieldBoxes() {
   const t = WALL_THICKNESS / 2, h = WALL_HEIGHT / 2, reach = FIELD_HALF + WALL_THICKNESS;
   const out = [box('floor', {x: FLOOR_HALF, y: FLOOR_HALF, z: 0.05}, {x: 0, y: 0, z: -0.05})];
@@ -200,7 +208,7 @@ export function fieldBoxes() {
  * @param {Color} color @param {number} angle
  * @returns {{id:number, c:number[], n:number[], u:number[], size:number}[]}
  */
-export function tagPoses(color, angle) {
+export function tagPoses(color, angle, frameYaw=0) {
   const q = hingeRotation(angle), arr = (v) => [v.x, v.y, v.z], tags = [];
   for (const cell of Object.values(cellFrames(color))) {
     const ids = TAG_IDS[color][cell.side > 0 ? 'audience' : 'far'];
@@ -212,5 +220,27 @@ export function tagPoses(color, angle) {
       tags.push({id: ids[i], c: arr(cellToField(color, angle, cell, {x: TAG_S, y, z: TAG_W})), n, u, size: TAG_SIZE});
     });
   }
+  if (frameYaw) {
+    const c=Math.cos(frameYaw), s=Math.sin(frameYaw);
+    for (const tag of tags) for (const v of [tag.c,tag.n,tag.u]) {
+      [v[0],v[1]]=[c*v[0]-s*v[1],s*v[0]+c*v[1]];
+    }
+  }
   return tags;
+}
+
+/** Panel order is -X, -Y, +X, +Y. Within a side, parallel coordinates
+ * increase from negative to positive. Shared by collision and camera models. */
+export function wallPanels(motion = []) {
+  const out = [], half = FIELD_HALF/3, t = WALL_THICKNESS/2, z = WALL_HEIGHT/2;
+  for (const sign of [-1,1]) for (const alongY of [true,false]) {
+    const normal = sign*(FIELD_HALF+t);
+    for (const along of [-2*half, 0, 2*half]) {
+      const [dx,dy,yaw] = motion[out.length] ?? [0,0,0];
+      const x = (alongY ? normal : along)+dx, y = (alongY ? along : normal)+dy;
+      out.push(box('wall', {x:alongY ? t : half, y:alongY ? half : t, z},
+        {x,y,z}, quatAxisAngle(Z_AXIS,yaw)));
+    }
+  }
+  return out;
 }

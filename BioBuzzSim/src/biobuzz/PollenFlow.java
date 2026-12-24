@@ -15,7 +15,7 @@ final class PollenFlow {
     private double pickup, feed, reverse;
     private int nextExit;
     boolean jammed;
-    private boolean jamTriggered;
+    int jams;
     private double clearing;
     private int lastSource = -1;
 
@@ -43,6 +43,14 @@ final class PollenFlow {
                 (scenario.beams != Scenario.Beams.MISSING && exitPulse > 0);
     }
 
+    /** Stall the rollers until the robot reverses for jamClearSeconds. */
+    void jam() {
+        if (jammed) return;
+        jammed = true;
+        clearing = 0;
+        jams++;
+    }
+
     // One small timestep, max 20 ms. Return true when a piece crosses the exit.
     boolean step(double dt, int source, double intake, double triggerTicksPerSec, double flywheelTicksPerSec) {
         queuePulse = Math.max(0, queuePulse - dt);
@@ -61,6 +69,12 @@ final class PollenFlow {
             if (triggerTicksPerSec <= 0) return false;
         }
         if (intake < -0.05 && !jammed) {
+            // Back a partly transferred ball out along its path before the
+            // rollers can eject it or start reversing the next queued ball.
+            if (scenario.physics == Scenario.Physics.BRIDGE && pickup > 0) {
+                pickup = Math.max(0, pickup + intake * dt);
+                return false;
+            }
             pickup = feed = 0;
             nextExit = 0;
             if (count > 0) {
@@ -80,15 +94,19 @@ final class PollenFlow {
             feed = 0;
             nextExit = 0;
         }
+        // The two roller sets run independently. A slot freed by this exit
+        // is available to the intake on the next substep.
+        boolean room = count < CAPACITY;
+        boolean fired = false;
         if (triggerTicksPerSec > 0 && count > 0) {
-            // A pause for speed recovery must not teleport a partly fed piece back to the start.
-            if (scenario.physics != Scenario.Physics.BRIDGE) pickup = 0;
             feed += dt * Math.min(1, triggerTicksPerSec / 2380.0);
             double delay = feedDelay();
             if (feed + 1e-9 >= delay) {
                 shots.exit(delay);
                 feed -= delay;
-                nextExit++;
+                // The measured cadence covers four pieces. Repeat it for
+                // a continuous stream without requiring a trigger release.
+                nextExit = (nextExit + 1) % CAPACITY;
                 count--;
                 exited++;
                 if (count == 0) {
@@ -97,21 +115,16 @@ final class PollenFlow {
                 }
                 if (flywheelTicksPerSec < 1) coldFeeds++;
                 exitPulse = PULSE;
-                return true;
+                fired = true;
             }
-        } else if (intake > 0.05 && triggerTicksPerSec == 0 && source >= 0 && count < CAPACITY) {
+        }
+        if (!jammed && intake > 0.05 && triggerTicksPerSec >= 0 && source >= 0 && room) {
             pickup += dt * intake;
-            if (!jamTriggered && scenario.jamOnPickup == collected + 1
-                    && pickup >= .2 * scenario.pickupSeconds / CAPACITY) {
-                jammed = jamTriggered = true;
-                return false;
-            }
             if (pickup + 1e-9 >= scenario.pickupSeconds / CAPACITY) {
                 pickup -= scenario.pickupSeconds / CAPACITY;
                 field.take(source);
-                // A new load starts a fresh burst, even if a prior burst was interrupted.
-                feed = 0;
-                nextExit = 0;
+                // Replenishing the back must not reset a shot in progress.
+                if (triggerTicksPerSec == 0 && feed == 0) nextExit = 0;
                 count++;
                 collected++;
                 if (count == CAPACITY || (source < field.remaining.length && field.remaining[source] == 0)) pickup = 0;
@@ -121,6 +134,6 @@ final class PollenFlow {
             // A captured ball stays between the rollers during a pause.
             pickup = 0;
         }
-        return false;
+        return fired;
     }
 }

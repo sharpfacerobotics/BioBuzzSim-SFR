@@ -1,40 +1,67 @@
 # BioBuzzSim Level 3 handoff
 
-Work stays in `BioBuzzSim/`. The student owns all FTC robot code. Keep the existing Jacob's FTCodeSim Driver Station and AdvantageScope layout. The working robot repository is separate from the shared simulator repository. Copy only the simulator folder when sharing. Exclude the backup, local runtime, dependencies, build directory, CAD, video and replays.
+The simulator lives entirely in `BioBuzzSim/`. The student owns the competition code. The green desktop station uses Jacob's FTCodeSim lifecycle and keeps the existing AdvantageScope layout. The working robot repository and the [shared simulator repository](https://github.com/sharpfacerobotics/BioBuzzSim-SFR) are separate.
 
-## Starting point
+## First run
 
-The local simulator contains [BioBuzzSim-SFR PR #1](https://github.com/sharpfacerobotics/BioBuzzSim-SFR/pull/1) at `94a0a1e`. Its Rapier bridge and camera rendering are enabled. A simulator-local Node executable is supported on this Mac. For a fresh clone use Node 24, run `./BioBuzzSim/run setup` and then `./BioBuzzSim/run test`. Run `npm test` in both `BioBuzzSim/physics` and `BioBuzzSim/camera`. Use `./BioBuzzSim/run auto` for the real-time Blue Auto check. The existing BioBuzz Sim and BioBuzz Auto IDE configurations use the same tuning file.
+On this Mac, use **BioBuzz Sim** or **BioBuzz Auto** with `viewer=true` for automatic colored lighting or `viewer=false` to skip launching the local viewer. Relaunch after editing [tuning.properties](tuning.properties). The installed SFR BioBuzz Sim model has both moving hives, their shared support, four wall-mounted flowers, twelve wall panels and the brighter floodlights. Reopen AdvantageScope once. For preselection and controller input see the [station guide](README.md#driver-station).
 
-Baseline passed 42 Java, 46 physics and 27 camera checks. Blue Auto stopped at 25.89 s, collected eight, launched eight, and reported one unready turret exit. It rendered 514 Limelight and 505 webcam frames. The simulator should expose controller errors without modifying team code or forcing shots to score.
+On another Mac, put the simulator folder beside TeamCode. Install Node.js 24 and the 2026–27 FTC V1 AdvantageScope field. From the robot project root run
 
-## Implemented and unit tested
+```sh
+./BioBuzzSim/run setup
+python3 BioBuzzSim/assets/build_field.py --install
+./BioBuzzSim/run test --full
+./BioBuzzSim/run contact
+```
 
-- The existing component array keeps its first nine entries. Indices 9–12 are the motor-driven front left, front right, back left and back right wheels. Each wheel contains its CAD roller assembly. Roller bearings are rigid within the spinning wheel. Indices 13–22 switch the lens colors on two individual front floodlights. The lights use the actual servo position from the OpMode. Their dimensions and angle are estimates. The installed asset retains the name SFR BioBuzz Sim.
-- The new `driveTurnBrake` value damps excess angular velocity as turn effort falls. It defaults to 16 per second. Zero restores the original response. A Blue Auto return turn settled at about 91° in the first new run, compared with 104° in the previous run. Direction and timing can change across runs. Keep the turret and chassis calibrations independent.
-- In BRIDGE mode two pieces can wait at the intake ahead of four internal slots. Only a completed transfer pulses the queue beam. Read `Storage/physical`, `Storage/withMouth` and `Physics/mouth` together. `jamOnPickup=0` disables faults. Try `-Dbiobuzz.jamOnPickup=3` for a one-time roller stall before pickup three. Reverse continuously for `jamClearSeconds` to clear it. The default is 0.15 s. Existing pieces downstream can still fire.
-- `MatchScore` projects end-of-period points for a single simulated robot. Look under `RealOutputs/BioBuzz/Score/Red` and `Blue`. HIVE tips accumulate from the bridge. Autonomous robot points carry into the next TeleOp. TeleOp adds the instantaneous garden, flower, upward cell and park estimates. The assigned robot alliance is read from the OpMode. If absent, robot points are omitted. Values are projections while pieces are still moving.
-- Scoring follows the [FIRST BIOBUZZ competition manual, sections 9 and 10.5](https://ftc-resources.firstinspires.org/ftc/game/manual?fid=71b3f40c-229b-4af1-a51a-08adafb29597#page=89). Loading and garden tape locations come from the local AdvantageScope 2026–27 FTC field. The bridge uses an approximate 16-inch square chassis, a 144-inch field, projected tape boundaries and a cylindrical flower volume. No penalties, legal-entry checks, ranking points, human players or additional robots are modeled.
+Use Cinematic 3D rendering for moving shadows. The simulator camera images use their own lighting even on battery. Open the local viewer with [Floodlights.command](Floodlights.command) and load the new `sim-logs/Contact_4_*.rlog`. The field generator uses the bundled 23-component robot and the installed stock field to build a local override and 42-component robot. It leaves the stock field and saved layout intact. The existing game-piece sources hide the stationary hives, support, panels and flowers. Old logs with game pieces may lack some of those assemblies. See the [README](README.md) for the source list.
 
-## Share and reproduce
+For sharing, include the simulator source, helper lockfiles, documentation, tuning, executable launcher, Gradle script and assets. Exclude the robot project, runtime, dependencies, build directory, CAD, footage, local layout snapshots and replays. Keep the launcher executable.
 
-1. Copy the simulator source, docs, tuning and `assets/Robot_SFRBioBuzzSim.zip` into the simulator repository on top of PR #1. Keep the executable bit on `run`. The ZIP contains only the optimized robot model. The CAD and practice video are unnecessary to run.
-2. On another machine, extract the folder `Robot_SFRBioBuzzSim` into the AdvantageScope user assets folder. The extracted folder should directly contain config.json, model.glb and model_0.glb through model_22.glb. Restart AdvantageScope. Use the existing component source and a fresh Level 3 log. Do not reimport a layout.
-3. To regenerate the archive from this CAD revision, follow README.md for the Python environment and run `python3 BioBuzzSim/assets/package_robot.py` after building. The packager checks file counts, component bounds, emissive materials and ZIP integrity.
-4. Run all three test suites and Blue Auto. Check wheel direction during a strafe and a turn, distinct front lamps, and conservation of all 40 pollen in the default field run. Check that a stalled pickup cannot increment Storage and reversing restores pickup. Compare the controller target with physical yaw during a forced volley.
+## Check a jam and a tip
 
-## Verification on this Mac
+`./BioBuzzSim/run contact -Dbiobuzz.intakeRow=4` runs an isolated, fixed-step experiment. Use 1, 2, 3 or 4. It sets a four-piece preload and eight pollen in the red hive, enables poor calibration and places the selected row against the rollers. The rig drives the motors directly. It uses a sparse world and fixed test settings so Auto, cameras and local tuning edits do not decide this test.
 
-48 Java checks, 46 physics checks and 27 camera checks passed with the real helpers installed. Java tests include forward, strafe and turn wheel directions, all PWM colors, braking distance, mouth inventory, jam clearing, scoring geometry and Auto point carryover. The two default-mode tests use a separate empty settings fixture, so local driver tuning cannot invalidate their assumptions.
+| Time in the four-ball replay | What to inspect |
+|---|---|
+| 0.0–0.8 s | The loaded red hive waits at its initial stop. Four balls touch the intake. |
+| 0.8–1.1 s | The rollers grip a pair. The pair wedges near the throat. The queue beam stays clear. |
+| 2.2–2.5 s | The intake reverses and releases the pair. |
+| 3.4–4.1 s | The robot drives into the support. Both bearings move with the twisting support. The red arm releases. |
+| About 5.3 s | The red arm arrives at the other stop. The tip counter advances once. |
+| 8.98–9.3 s | The rail bows outward about 18 mm and the flower moves with it. The chassis recoils. |
+| 9.65–11.5 s | The robot backs off and the panels return to rest. |
 
-The final ParallelAutoInsideBlue run stopped at 25.59 seconds. It collected eight pieces, launched eight and finished with four inside. It recorded a projected 28 Auto points, comprising one blue HIVE tip and eight robot points. The return to the shooting position settled near 89°. One exit occurred while the turret controller reported unready. A previous run took the opposite direction on a nearly 180° turn and recorded two unready exits. Check both paths before making competition decisions.
+The one-ball replay shows the fifth ball with approximately 8 mm outside the front edge. For driver practice in the normal FIELD world, `intakeRow=1` through `4` moves existing rack balls to X = 1 m, centered on Y = −1 m. Approach along +X. Restore zero for normal staging. Set `hiveStuckPercent=100` to exercise both faulty hinges, or 0 to disable that fault. Seed 7 with the supplied 5% setting selects the blue hinge.
 
-The replay had 23 component poses, 1,515 distinct wheel rotations per wheel, six commanded light colors, all 40 pollen visible throughout, 512 Limelight frames and 504 webcam frames. The installed model matched the generated files byte for byte. Actual on-screen appearance was not checked in AdvantageScope.
+### Four or five pollen
 
-## Priorities for the next session
+Use `./BioBuzzSim/run contact -Dbiobuzz.ramPollen=4` or `5` for a calibrated hive and an unobstructed approach. At the default settings the recorded contact was at 4.08 s. Four pollen finished tipping at 6.33 s and five at 5.90 s. The corresponding slow-push tests held. See [calibration](CALIBRATION.md#frame-contact-and-lighting-23-december) for what was observed and what was estimated.
 
-1. Restart AdvantageScope after installing the model. Check the front lamps in a front three-quarter view and wheel phasing in slow motion. A photo with mount measurements will help adjust the two pod positions. The cosmetic wheel markers and light pod dimensions are estimates.
-2. Compare several red and blue paths, especially 180° turns, using `Drive/turnDegPerSec`, `Turret/state`, `Turret/physicalErrorDegrees` and `Trigger/lastExitErrorDegrees`. Calibrate braking from robot logs. Preserve unready shots in the simulation.
-3. Measure the turn response, compression, roller stall and real beam timing. The jam is a reproducible injected fault. Natural jams, flexible material deformation, pieces slipping out of an idle mouth and individual free roller spin are future work.
-4. Check a full Auto to TeleOp handoff on both alliances against manually counted field results. Add foul adjudication, other robots and legal scoring windows only if required. Verify the HIVE balance, camera mounts and flight against field data. The fixed field mesh in AdvantageScope cannot display HIVE rotation. Use `Physics/blueHiveDegrees` and `Physics/redHiveDegrees`.
-5. Keep the robot and simulator repositories separate. On this Mac the active project remote points at SFRBioBuzz. The intended collaboration repo is [BioBuzzSim-SFR](https://github.com/sharpfacerobotics/BioBuzzSim-SFR). The handoff archive contains only the BioBuzzSim folder. Do not include the local backup or any teamcode changes.
+## Model and signals
+
+The following keys sit under `RealOutputs/BioBuzz`.
+
+- **Driver Station.** Voltage and telemetry refresh about every 400 ms. The OpMode reads the flywheel encoder in steps of 20 ticks/s. Compare `Flywheel/measuredTicksPerSec` against `Flywheel/ticksPerSec` in AdvantageScope. Use `stationRefreshMs` and `flywheelStepTicksPerSec` in `tuning.properties` to tune each behavior independently.
+- **Hives.** Each hinge gets one calibration per match. A faulty hinge holds at either stop when the usual tipping load is reached. Sustained excess gravity torque or a hard frame hit releases it. Rapier determines the resulting swing. The counter advances near the opposite stop, at 99% of travel. Watch `Physics/redHiveMiscalibrated`, `redHiveStuck`, `redHiveDegrees`, `redTips` and their blue equivalents. `Physics/hiveFrameImpulseNs` records the support impulse. The shared support twists with off-center impacts and returns under spring torque. Both bearings, baskets and tag poses follow it. Watch `Physics/hiveFrameYawDegrees` and tune `frameSpring`.
+- **Intake.** `Intake/contacts` and `peakContacts` measure external roller contacts before the capacity check. `Physics/mouth` counts up to two waiting pieces. `Storage/physical` counts four internal positions. The queue beam pulses on completed transfer. Ball centers and velocities advance inside two tapered guides. Only pieces gripped together can wedge, including with `jamOnPickup`. A jam persists until sustained reverse. A partially transferred ball backs out along the pickup path. Track `Intake/jammed` and `Intake/jams`.
+- **Flowers.** A wall can carry a flower sideways even when the robot misses its posts. A direct hit also bends the bracket and pushes its wall. Watch `Physics/flowerPoses` and tune `flowerSpring`. The bottom ball carries the weight of the touching stack. Off-center approaches and angled engagement reduce grip. The lowered ramp gives the stack a vertical impulse based on entry speed. Ramp motion accelerates and brakes through reversals.
+- **Drive.** The simulated motor commands run through Jacob's mecanum dynamics. Four wheel contacts share traction between turning and translation. Their estimated static and sliding grip coefficients are 0.9 and 0.7. `robotMassKg` affects motor acceleration, yaw inertia and impact force. Keep `driveTurnBrake` independent of turret tuning. See `Physics/wheelsSlipping`, `pushNewtons` and `Drive/turnDegPerSec`.
+- **Shooting.** The turret and flywheel have breakaway and running friction. The reference wheel hold power is 0.70 at 1,400 ticks/s and 12.5 V. Seeded feed, speed and pitch variation act on the actual launch state. Pollen has gravity, drag, spin, collision response and rolling resistance. `Trigger/lastExitErrorDegrees` helps separate physical turret error from range variation.
+- **Animation.** Zero-based component indices 0–8 cover the turret, ramp and rollers, 9–12 the mecanum wheels, 13–22 the two PWM floodlights' color variants, 23–24 the blue and red hives, 25–36 the wall panels, 37 the support and 38–41 the four flowers. The wheel rollers spin with the wheel assembly. The enhanced viewer replaces the translucent sheets with moving light sources and softens specular highlights. The cameras shade incoming images using the same PWM colors before running detection. The stock app keeps its fallback sheets. Watch `Physics/wallFlexMm` for deformation.
+- **Scoring.** `Score/Red` and `Score/Blue` project end-of-period points for one simulated robot. Auto robot points carry forward into the next TeleOp. Current pieces in the garden, flowers and upward cell plus parking affect TeleOp projections. No penalties, legal-entry checks, other robots, ranking points or human players are included.
+
+## Verification and limits
+
+The floodlight and floor-contact update passed 73 Java, 80 physics and 36 camera checks. The side-impact drill covers all four flowers. The hive unload test compares smooth and scattered landings with a fixed seed. The desktop checks cover live RLOG, viewer opt-out, and Cinematic and Standard playback. See [calibration notes](CALIBRATION.md) for the clip comparison.
+
+Earlier on 23 December 2026 the simulator passed 72 Java, 78 physics and 32 camera checks. Run `./BioBuzzSim/run test --full` from the project root and `npm test` from both helper folders. The eight-pollen contact drill still exercised jam clearing and a miscalibrated hinge. Its red arm tipped once at 5.29 s. The attached flower moved with the wall at 9.02 s. The four- and five-pollen ram drills each scored exactly one red tip.
+
+A seed-7 Parallel Auto Inside Blue run finished after 23.66 s. It collected eight and fired eight. One launch occurred before the turret reported ready. All three loaded end-stop detections occurred at 0° as balls settled. The blue hive completed its tip at 16.98 s in the log. The Limelight and webcam produced 465 and 404 frames respectively.
+
+The previous live station test verified the timed handoff to SingleController_BASIC and ran BeamBreakTest. Test two physical controllers on the driver laptop.
+
+An earlier seed-1 Blue Auto comparison used the same working-tree competition sources with the pre-change and updated simulators. Both collected four, fired four and recorded no blue tip. Those outcomes depend on the current robot logic. The controlled tests independently exercise both calibrated and poorly calibrated hinges under the reference loads.
+
+The guide surfaces, ball compression, release torque, grip coefficients, robot mass and camera mounts are estimates. The mouth uses planar contacts and the internal queue follows a path. Flexible tubing, a deforming funnel, independent suspension, chassis pitch and roll are outside this model. Check stopping distance, beam timing at different offsets, fifth-ball exposure, jam frequency, turret reversals, shot dispersion and battery sag against real runs before using scores as performance predictions. See [calibration notes](CALIBRATION.md).

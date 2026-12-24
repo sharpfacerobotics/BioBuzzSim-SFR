@@ -20,8 +20,11 @@ export const MAX_DT = 0.1; // assumption: refuse longer protocol steps
 export const FRICTION = 0.6; // tuning: pieces and structures
 // Starting estimates for outgoing / incoming normal speed. Fixed surfaces use the
 // lower of the two values. Tune from a drop test (sqrt(rebound height / drop height)).
-export const BOUNCE = {piece: .44, tile: .30, hive: .25, wall: .34};
-export const ROLL_DECEL = .38; // m/s² once rolling on tiles, estimate
+// `robot` is a piece hitting the chassis; `recoil` is the chassis hitting a wall or HIVE frame. A compliant flower has a lower cap.
+export const BOUNCE = {piece: .60, tile: .55, hive: .25, wall: .34, robot: .35, recoil: .44, flower: .14};
+export const ROLL_DECEL = .22; // m/s² once rolling on tiles, estimate
+/** Settings a caller may send with init (protocol "tuning"). Estimates; HIVE faults are off unless asked for. */
+export const TUNING_DEFAULTS = {floorBounce: BOUNCE.tile, floorScatter: 1, rollDecel: ROLL_DECEL, chassisRestitution: BOUNCE.recoil, wallSpring: 6000, frameSpring: 8500, flowerSpring: 950, hiveStuckPercent: 0, hiveExtraTorqueNm: .13, hiveImpactScale: 1, intakeRow: 0, seed: 1};
 
 /** Game pieces. */
 export const POLLEN_RADIUS = 0.071 / 2; // manual: POLLEN 0.071 m diameter
@@ -71,8 +74,8 @@ export const HIVE = {
   frameWidth: 1.2565, // manual fig 9-8: frame width, along FTC Y (between the two triangles' feet)
   frameDepth: 0.9895, // manual fig 9-8: frame depth, along FTC X (one triangle's base bar)
   pivotHeight: 1.1165, // manual fig 9-8
-  apexY: 0.39, // read off manual fig 9-10 (triangles lean inward): |y| of each apex, approximate
-  beam: 0.04, // assumption: square frame tube
+  apexY: .32375, // bearing spacing in the FTC V1 field assembly
+  beam: .0254, // V1 am-5876 square leg cross section
   pivotY: 0.6475 / 2, // manual fig 9-10: HIVE centre to centre 0.6475
   armLength: 1.090, // manual fig 9-9: overall 42.91 in
   cellLength: 0.3058, // manual fig 9-9: 12.04 in per CELL along the arm
@@ -88,15 +91,22 @@ export const HIVE = {
   armBar: 0.0254, // V1 basket base tube
   barStart: 0.120, // tube starts 120 mm out from the hinge
   mass: 4, // assumption: rotating assembly mass
-  inertia: 0.35, // assumption: principal inertia about the centre of mass, kg m^2
+  inertia: 0.38, // estimated kg m^2 from the playoff clip. See CALIBRATION.md.
   // Tuned to the field guide 12.3 calibration (3 NECTAR + 3 POLLEN tip, 3 + 2 hold;
   // 8 POLLEN tip, 7 hold): centre of mass height above the pivot along the stop bisector.
   // The lower CELL floor increases the lever arm of a resting load.
-  comRadius: 0.0226,
+  comRadius: 0.0218, // includes the hinge friction below
   angularDamping: 0.5, // assumption
   stops: {travel: 0.025, stiffness: 150, damping: 4.5, maxTorque: 12}, // tuning
   alternate: {blue: Math.PI / 3, red: -Math.PI / 3}, // tuning: joint angle of the second stop
   restingSpeed: 0.05, // assumption: a piece slower than this (m/s) is resting
+  hingeFriction: 0.015, // assumption: kinetic (sliding) bearing torque while the arm swings, N m
+  // Estimate from Playoff 6. Small impacts mostly excite the frame.
+  // Hard rams flex the support enough to transfer more energy to the arm.
+  impact: {lever: .0014, softSpeed: 1.02, hardSpeed: 1.55, flexLever: .0096, maxAngularImpulse: .212},
+  // A poorly balanced HIVE needs extra moment at the stop. A brief landing
+  // should not count as a whole extra load. Frame impulse is in N s.
+  breakaway: {loadSeconds: .15, frameImpulse: 7},
 };
 
 /** AprilTags: 82.55 mm (team: limelight/pipeline0_biobuzz_hive_tags.json fiducial_size; manual fig 9-16 36h11). */
@@ -105,8 +115,14 @@ export const TAG_SIZE = 0.08255;
 /** Robot defaults (protocol). */
 export const ROBOT_DEFAULTS = {length: 0.4064, width: 0.4064, height: 0.33, mass: 14.5, x: 0, y: 0, heading: 0};
 export const ROBOT_CLEARANCE = 0.005; // assumption: chassis box floats 5 mm over the tiles
-export const TRACTION = 1.0; // assumption: drive force limit = TRACTION * m * g
+// Drive force limit = grip * m * g. Past the static limit the wheels break loose and only the lower kinetic
+// grip is left until the demand drops back under it. Estimates for mecanum wheels on foam tiles.
+export const GRIP = {static: 0.9, kinetic: 0.7};
 export const CONTACT_SLOP = 0.002; // assumption: within 2 mm counts as touching
+
+/** Intake at a FLOWER (assumptions). Each POLLEN pressing down from above makes the bottom one slower to pull out.
+ * The lowered ramp is a wedge: driving in lifts the stack at `lift` times the closing speed. */
+export const FLOWER_INTAKE = {loadPerPollen: 0.25, lift: 0.77, minSpeed: 0.05, maxLift: 1.0};
 
 /** Intake. */
 export const INTAKE_THRESHOLD = 0.05; // protocol
@@ -115,7 +131,10 @@ export const MOUTH_HALF_DEPTH = 0.0625; // assumption: mouth box reaches back to
 /** Collision groups (Rapier: membership << 16 | filter). A released POLLEN ignores the robot until it is clear of the box.
  * The HIVE arms hang from the frame at the pivot and never touch it (the hinge carries them). */
 export const GROUP_DEFAULT = (0x0001 << 16) | 0xffff;
-export const GROUP_ROBOT = (0x0002 << 16) | 0xffff;
+export const GROUP_PIECE = (0x0020 << 16) | 0xffff;
+// The chassis is two boxes in one place, so walls and pieces can bounce off it differently.
+export const GROUP_ROBOT = (0x0002 << 16) | (0xffff & ~0x0020);
+export const GROUP_ROBOT_SKIN = (0x0002 << 16) | 0x0020;
 export const GROUP_RELEASED = (0x0004 << 16) | (0xffff & ~0x0002);
 
 export const GROUP_FRAME = (0x0008 << 16) | (0xffff & ~0x0010);

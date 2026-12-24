@@ -1,11 +1,12 @@
 // The camera helper's requests: checking, drawing, detecting, replying.
 //
 // init     {op, mjpegPort, cameras:[{name, width, height, hfovDeg, vfovDeg?, mount, detect:"tags"|"blobs"}]}
-// frame    {op, t, camera, robot, pollen, redNectar, blueNectar, hives, tags?, walls?, frameYaw?, flowers?}
+// frame    {op, t, camera, robot, chassis?, lamp?, pollen, redNectar, blueNectar, hives, tags?, walls?, frameYaw?, flowers?}
 // snapshot {op, camera, file}
 // quit     {op}
 // A bad request gets {ok:false, error} and changes nothing.
 
+import {bioBuzzColors} from './floodlights.mjs';
 import {TAG_SIZE} from '../physics/constants.mjs';
 import {detectBlobs} from './blobs.mjs';
 import {intrinsics, viewFrom} from './pinhole.mjs';
@@ -131,7 +132,13 @@ export function createSession({log, directory = process.cwd()}) {
     const robot = {x: metres(request.robot.x, 'robot.x'), y: metres(request.robot.y, 'robot.y'), heading: radians(request.robot.heading, 'robot.heading')};
     const {hives} = request;
     need(isObject(hives) && isObject(hives.red) && isObject(hives.blue), 'hives must hold red and blue');
+    // The Limelight pose follows the turret. The shadow stays with the chassis.
+    const [x,y,heading] = request.chassis === undefined ? [robot.x,robot.y,robot.heading]
+      : triple(request.chassis,'chassis');
+    const lamp = request.lamp === undefined ? 'OFF' : request.lamp;
+    need(typeof lamp === 'string' && (lamp==='OFF' || Object.hasOwn(bioBuzzColors,lamp)), 'unknown lamp color');
     const world = {
+      robot:{x,y,heading}, lamp,
       pollen: pieces(request.pollen, 'pollen'), redNectar: pieces(request.redNectar, 'redNectar'),
       blueNectar: pieces(request.blueNectar, 'blueNectar'), tags: tagList(request.tags),
       walls: pieces(request.walls, 'walls'), flowers:mountPoses(request.flowers),

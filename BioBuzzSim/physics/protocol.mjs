@@ -38,7 +38,7 @@ function robotConfig(raw) {
 /** Optional physics settings. @param {unknown} raw */
 function tuningConfig(raw) {
   const t = obj(raw, 'tuning'), out = {};
-  const limits = {floorBounce: [0, .9], rollDecel: [0, 5], wallSpring: [0, 20000], frameSpring: [0, 30000], flowerSpring: [0, 2500], chassisRestitution: [0, .75], hiveStuckPercent: [0, 100], hiveExtraTorqueNm: [0, 1], intakeRow: [0, 4], seed: [0, 2 ** 31]};
+  const limits = {floorBounce: [0, .9], floorScatter: [0, 2], rollDecel: [0, 5], wallSpring: [0, 20000], frameSpring: [0, 30000], flowerSpring: [0, 2500], chassisRestitution: [0, .75], hiveStuckPercent: [0, 100], hiveExtraTorqueNm: [0, 1], hiveImpactScale: [0, 2], intakeRow: [0, 4], seed: [0, 2 ** 31]};
   for (const [k, [lo, hi]] of Object.entries(limits)) {
     out[k] = num(t[k], `tuning.${k}`, TUNING_DEFAULTS[k]);
     if (out[k] < lo || out[k] > hi) throw new ProtocolError(`tuning.${k} must be in [${lo}, ${hi}]`);

@@ -4,12 +4,12 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import {GRAVITY, MAX_SUBSTEP, PROTOCOL, TUNING_DEFAULTS} from './constants.mjs';
 import {springWalls, wallState} from './walls.mjs';
-import {buildField, flowerState, springMounts, updateFlowers} from './field.mjs';
+import {buildField, flowerState, resolveFlowerContacts, springMounts, updateFlowers} from './field.mjs';
 import {applyStopPads, buildHive, hiveAngle, hiveTags, seededRandom, strikeFrame, updateHiveState, updateStuck} from './hive.mjs';
 import {cullLost, listPieces, spawnFieldPieces} from './pieces.mjs';
 import {applyDrive, buildRobot, measureContact, placeRobot, robotState} from './robot.mjs';
 import {runIntake} from './intake.mjs';
-import {applyPieceMotion, settleReleased, spawnReleases} from './launch.mjs';
+import {applyPieceMotion, scatterLandings, settleReleased, spawnReleases} from './launch.mjs';
 import {scoreSummary} from './scoring.mjs';
 import {r4, yawOf} from './geometry.mjs';
 
@@ -67,7 +67,8 @@ export class Simulation {
     world.maxCcdSubsteps = 4; // resolve a rim hit and a second impact within the same substep
     const settings = {...TUNING_DEFAULTS, ...tuning};
     const ctx = {R: this.R, world, structures: new Set(), frame: new Set(), pieces: [], hives: [], robot: null,
-      tuning: settings, random: seededRandom(settings.seed), walls: []};
+      tuning: settings, random: seededRandom(settings.seed), walls: [],
+      landings: [], normalIterations: world.numInternalPgsIterations, scatterRandom: seededRandom(settings.seed ^ 0x6c616e64)};
     this.frameImpulse = 0;
     buildField(ctx);
     // One calibration per hinge for the match. Draw blue first to preserve seed 7.
@@ -105,12 +106,14 @@ export class Simulation {
     this.frameImpulse = 0;
     for (let i = 0; i < n; i++) {
       applyDrive(robot, input.drive, h, (n-i)*h);
+      resolveFlowerContacts(ctx);
       springWalls(ctx, h);
       springMounts(ctx,h);
-      for (const hive of ctx.hives) applyStopPads(hive, h);
-      applyPieceMotion(ctx);
+      for (const hive of ctx.hives) applyStopPads(hive, h, ctx);
+      applyPieceMotion(ctx,h);
       const velocity = robot.body.linvel();
       world.step();
+      scatterLandings(ctx);
       const touch = measureContact(ctx, robot, h, velocity);
       contact ||= touch.contact;
       force += touch.force;
@@ -121,7 +124,8 @@ export class Simulation {
       if (hit > 0) {
         const yaw = yawOf(ctx.support.rotation());
         const along = touch.frameX*Math.cos(yaw)+touch.frameY*Math.sin(yaw);
-        strikeFrame(ctx,hit*along/forceNorm,hit);
+        const closing = (velocity.x*touch.frameX+velocity.y*touch.frameY)/forceNorm;
+        strikeFrame(ctx,hit*along/forceNorm,hit,closing);
         this.frameImpulse += hit;
       }
       updateFlowers(ctx);

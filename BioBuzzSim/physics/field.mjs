@@ -17,12 +17,15 @@ function attachBoxes(ctx, body, boxes, group) {
   for (const b of boxes) {
     const pos = sub(b.center,body.translation());
     const floor = b.part === 'floor';
+    const bounce = floor ? ctx.tuning.floorBounce : b.part === 'flower' ? BOUNCE.flower
+      : Math.max(BOUNCE.wall,ctx.tuning.chassisRestitution);
     const desc = R.ColliderDesc.cuboid(b.half.x,b.half.y,b.half.z).setTranslation(pos.x,pos.y,pos.z)
       .setRotation(b.quat).setDensity(0).setFriction(FRICTION).setCollisionGroups(group)
-      .setRestitution(floor ? ctx.tuning.floorBounce : Math.max(BOUNCE.wall,ctx.tuning.chassisRestitution))
+      .setRestitution(bounce)
       .setRestitutionCombineRule(R.CoefficientCombineRule.Min);
     const collider = world.createCollider(desc,body);
-    if (!floor) ctx.structures.add(collider.handle);
+    if (floor) ctx.floor = collider;
+    else ctx.structures.add(collider.handle);
     if (b.part === 'hive-frame') ctx.frame.add(collider.handle);
   }
 }
@@ -64,21 +67,31 @@ export function buildField(ctx) {
 
 // Return toward the installed orientation, with progressive resistance at
 // the limits of the mount. No scripted displacement or time-based animation.
-function restore(body,k,inertia,limit,h) {
+function restore(body,k,inertia,limit,h,dampingRatio) {
   if (!k || body.isSleeping()) return;
   const q = body.rotation(), w = body.angvel();
   const s = Math.hypot(q.x,q.y,q.z);
   const angle = 2*Math.atan2(s,Math.abs(q.w));
   const torque = k*(angle+4*Math.max(0,angle-limit));
   const factor = s ? -Math.sign(q.w)*torque/s : 0;
-  const drag = .84*Math.sqrt(k*inertia);
+  const drag = 2*dampingRatio*Math.sqrt(k*inertia);
   body.applyTorqueImpulse({x:h*(factor*q.x-drag*w.x),y:h*(factor*q.y-drag*w.y),
     z:h*(factor*q.z-drag*w.z)},false);
 }
 
+// A side blow pins a light bracket between a heavy chassis and a panel
+// that cannot move along its rail. Resolve the joint and contact together
+// before advancing time. Too few constraint passes can amplify the rebound.
+export function resolveFlowerContacts(ctx) {
+  const {body,config}=ctx.robot, p=body.translation();
+  const reach=Math.hypot(config.length,config.width)/2+.14;
+  const near=ctx.flowers.some(f=>(f.x-p.x)**2+(f.y-p.y)**2<reach*reach);
+  ctx.world.numInternalPgsIterations=near ? 10 : ctx.normalIterations;
+}
+
 export function springMounts(ctx,h) {
-  restore(ctx.support,ctx.tuning.frameSpring,FRAME_INERTIA,.035,h);
-  for (const f of ctx.flowers) restore(f.body,ctx.tuning.flowerSpring,FLOWER_INERTIA,.055,h);
+  restore(ctx.support,ctx.tuning.frameSpring,FRAME_INERTIA,.035,h,.42);
+  for (const f of ctx.flowers) restore(f.body,ctx.tuning.flowerSpring,FLOWER_INERTIA,.055,h,.68);
 }
 
 // Retain the same object for a stack across substeps, including while a

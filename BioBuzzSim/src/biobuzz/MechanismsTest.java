@@ -43,6 +43,27 @@ public class MechanismsTest {
         assertFalse(f.exitBlocked());
     }
 
+    @Test public void continuousFeedPreservesTheMeasuredBurstAndHandlesSimultaneousBeams() {
+        Scenario s = scenario("supply", "BENCH", "burst", "3");
+        PollenFlow f = new PollenFlow(s, new PollenField(s.supply), 4);
+        int[] times = {175, 342, 742, 1042, 1217, 1384};
+        for (int ms = 1; ms <= 1600; ms++) {
+            int source = f.collected < 2 ? PollenField.SOURCES.length : -1;
+            if (f.step(.001, source, 1, 2380, 1400)) assertEquals(times[f.exited-1], ms);
+        }
+        assertEquals(6, f.exited);
+        assertEquals(0, f.count);
+
+        // Both beams can trip in the same update when transport rates match.
+        s = scenario("pickupSeconds", "0.8", "feedSeconds", "0.8");
+        f = new PollenFlow(s, new PollenField(s.supply), 2);
+        for (int i = 0; i < 20; i++) f.step(.01, 0, 1, 2380, 1400);
+        assertTrue(f.exitBlocked() && f.queueBlocked());
+        assertEquals(2, f.count);
+        assertEquals(1, f.exited);
+        assertEquals(1, f.collected);
+    }
+
     @Test public void practiceCadenceAndReload() {
         assertEquals(3, scenario().feed.burst);
         double[] spans = {.7000, .7017, .8667, 1.0000, 1.1016};

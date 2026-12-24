@@ -108,6 +108,7 @@ public class CameraFeedTest {
         Rig r = new Rig(cameras(), PhysicsBridgeTest.helper(), camera());
         try {
             r.drive.setPosition(new MotionVector(70.75, 40, Math.PI / 2));
+            r.lightPosition = org.firstinspires.ftc.teamcode.robot.Lights.LightColor.BLUE.position;
             r.update(.01); // the physics helper's init, before the clock starts
             long start = System.nanoTime(), worst = 0;
             List<Long> steps = new ArrayList<>();
@@ -142,6 +143,8 @@ public class CameraFeedTest {
                     draw / samples, latency / samples, w.drawMs, w.latencyMs, steps.get(steps.size() / 2) / 1e6,
                     steps.get(steps.size() * 99 / 100) / 1e6, worst / 1e6);
             CameraFeed.Frame f = r.cameras.limelight();
+            assertEquals("BLUE", f.from.lamp);
+            assertEquals("BLUE", w.from.lamp);
             assertTrue(f.latencyMs >= 0 && f.latencyMs < 2000);
             assertTrue(Double.isFinite(f.drawMs));
         } finally {
@@ -152,7 +155,9 @@ public class CameraFeedTest {
     @Test public void pictureTagsMatchTheGeometry() throws Exception {
         List<PhysicsBridge.Tag> tags = restingTags();
         TagCamera geometry = new TagCamera(TagCamera.MOUNT);
-        double[] pose = poseSeeing(tags, geometry, 30, 45);
+        // The geometric FOV has no occlusion model. From the far corner the
+        // center sign clips tag 38. Use an unobstructed ray for the angle check.
+        double[] pose = tags.size() == 16 ? new double[]{-1, -.5, 0} : poseSeeing(tags, geometry, 30, 45);
         try (CameraFeed feed = new CameraFeed(cameras(), camera())) {
             feed.publish(at(pose[0], pose[1], pose[2], NONE, 0, 0, tags));
             CameraFeed.Frame f = feed.awaitFresh(CameraFeed.LIMELIGHT, 5000);

@@ -80,6 +80,14 @@ function scan(canvas, points, normal, paint) {
   }
 }
 
+/** Depth only, for shadow maps. Reuse the same clipping and coverage as the camera. */
+export function fillDepth(canvas, points, normal) {
+  const {depth} = canvas;
+  scan(canvas, points, normal, (first,last,u,v,inverse,step) => {
+    for (let i=first,w=inverse;i<=last;i++,w+=step) if(w>depth[i]) depth[i]=w;
+  });
+}
+
 /** One colour over a flat face. @param {Canvas} canvas @param {V3[]} points @param {V3} normal @param {number[]} rgb */
 export function fillFace(canvas, points, normal, rgb) {
   const {words, depth} = canvas, word = pixelWord(rgb);
@@ -93,13 +101,20 @@ export function fillFace(canvas, points, normal, rgb) {
 }
 
 /** A flat face coloured point by point. @param {Canvas} canvas @param {V3[]} points @param {V3} normal @param {Shader} shader */
-export function shadeFace(canvas, points, normal, shader) {
+export function shadeFace(canvas, points, normal, shader, sampleStep=1) {
   const {words, depth, k} = canvas, du = 1 / k.fx;
   scan(canvas, points, normal, (first, last, u, v, inverse, step) => {
+    let next=first, color=0;
     for (let i = first, w = inverse, uu = u; i <= last; i++, w += step, uu += du) {
       if (w <= depth[i]) continue;
       depth[i] = w;
-      words[i] = shader(uu / w, v / w, 1 / w);
+      // Slowly varying irradiance can reuse a sample across adjacent pixels.
+      // Depth and silhouettes still resolve at every pixel.
+      if(i>=next) {
+        color=shader(uu / w, v / w, 1 / w);
+        next=i+sampleStep;
+      }
+      words[i] = color;
     }
   });
 }
@@ -155,7 +170,7 @@ function slopes(offset, z, radius) {
  * A ball, solved per pixel. @param {Canvas} canvas @param {V3} c centre in the camera frame
  * @param {number} radius @param {number[]} rgb @param {(nx:number,ny:number,nz:number)=>number} light brightness for a camera-frame normal
  */
-export function drawBall(canvas, c, radius, rgb, light) {
+export function drawBall(canvas, c, radius, rgb, light, lamp=null) {
   if (c[2] + radius <= NEAR) return;
   const {width, height, data, depth, k} = canvas;
   const [u0, u1] = slopes(c[0], c[2], radius), [v0, v1] = slopes(c[1], c[2], radius);
@@ -173,10 +188,16 @@ export function drawBall(canvas, c, radius, rgb, light) {
       const i = y * width + x;
       if (1 / z <= depth[i]) continue;
       depth[i] = 1 / z;
-      const s = light((u * z - c[0]) / radius, (v * z - c[1]) / radius, (z - c[2]) / radius), o = i * 4;
-      data[o] = rgb[0] * s;
-      data[o + 1] = rgb[1] * s;
-      data[o + 2] = rgb[2] * s;
+      const nx=(u*z-c[0])/radius, ny=(v*z-c[1])/radius, nz=(z-c[2])/radius;
+      const s=light(nx,ny,nz), o=i*4;
+      if (lamp) {
+        const power=lamp.power(nx,ny,nz);
+        for(let j=0;j<3;j++) data[o+j]=rgb[j]*Math.sqrt(s*s+power*lamp.rgb[j]);
+      } else {
+        data[o] = rgb[0] * s;
+        data[o + 1] = rgb[1] * s;
+        data[o + 2] = rgb[2] * s;
+      }
     }
   }
 }

@@ -21,6 +21,7 @@ import {cellFrames, HINGE_AXIS, hingeRotation, hiveCellLocalBoxes, hivePivot, in
  * @property {boolean} miscalibrated
  * @property {number} releaseTime  remaining free travel time after breakaway
  * @property {number|null} heldAt  physical stop angle, or null during free motion
+ * @property {number} quietTime   time nearly motionless away from the two stops
  * @property {number} overloadTime
  * @property {boolean} stuck
  */
@@ -37,7 +38,7 @@ export function buildHive(ctx, alliance, miscalibrated = false) {
   const I = HIVE.inertia;
   const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(pivot.x, pivot.y, pivot.z)
     .setAdditionalMassProperties(HIVE.mass, com, {x: I, y: I, z: I}, IDENTITY)
-    .setAngularDamping(HIVE.angularDamping).setCcdEnabled(true));
+    .setCanSleep(false).setAngularDamping(HIVE.angularDamping).setCcdEnabled(true));
   for (const b of hiveCellLocalBoxes(alliance)) {
     world.createCollider(R.ColliderDesc.cuboid(b.half.x, b.half.y, b.half.z).setTranslation(b.center.x, b.center.y, b.center.z)
       .setRotation(b.quat).setDensity(0).setFriction(FRICTION).setRestitution(BOUNCE.hive)
@@ -48,7 +49,7 @@ export function buildHive(ctx, alliance, miscalibrated = false) {
     anchor, body, true);
   joint.setContactsEnabled(false);
   const hive = {alliance, body, alt, cells: cellFrames(alliance), state: 'rest', tips: 0,
-    joint, anchor, pivot, miscalibrated, heldAt: null, releaseTime: 0, overloadTime: 0, stuck: false};
+    joint, anchor, pivot, miscalibrated, heldAt: null, releaseTime: 0, quietTime: 0, overloadTime: 0, stuck: false};
   if (miscalibrated) holdStop(hive, 0);
   else freeLimits(hive);
   return hive;
@@ -69,18 +70,30 @@ export function seededRandom(seed) {
   };
 }
 
-/** Only the transient impact excites rotation. A steady drivetrain push
- * does not act as a continuous motor on the arm. Positive X tips red down. */
-export function strikeFrame(ctx, impulse, magnitude = Math.abs(impulse)) {
+/** Parallel to X, the kick has a sign. A lateral strike shakes the foot
+ * and the one-sided stop lets the arm move away from that stop. This is
+ * an approximation of flex in the linkage, not a command to complete a tip. */
+export function strikeFrame(ctx, along, magnitude, closingSpeed) {
   if (magnitude < 1) return;
-  const {lever, maxAngularImpulse} = HIVE.impact;
-  const y = Math.sign(impulse) * Math.min(maxAngularImpulse, Math.abs(impulse) * lever);
+  // Select compliance from the approach speed, independent of how many
+  // solver steps absorb momentum. Only actual normal impulse transfers.
+  const {lever, softSpeed, hardSpeed, flexLever, maxAngularImpulse} = HIVE.impact;
+  const u = Math.min(1, Math.max(0, (closingSpeed-softSpeed)/(hardSpeed-softSpeed)));
+  const kick = Math.min(maxAngularImpulse, magnitude*(lever + flexLever*u*u*(3-2*u)));
+  const q = ctx.support.rotation();
+  const hitY = rotate(quatConj(q),ctx.robot.body.translation()).y;
+  const axial = along/magnitude;
   for (const hive of ctx.hives) {
+    // A shock reaching the opposite bearing is attenuated.
+    const transfer = hive.pivot.y*hitY > 0 ? 1 : .55;
     if (hive.heldAt !== null) {
-      if (magnitude < HIVE.breakaway.frameImpulse) continue;
+      if (magnitude*transfer < HIVE.breakaway.frameImpulse) continue;
       releaseStop(hive);
     }
-    hive.body.applyTorqueImpulse(rotate(hive.anchor.rotation(),{x:0,y,z:0}),true);
+    const away = Math.sign(hiveAngle(hive) - hive.alt/2);
+    const lateral = (1-Math.abs(axial))*away;
+    const y = (axial + lateral)*kick*transfer*ctx.tuning.hiveImpactScale;
+    hive.body.applyTorqueImpulse(rotate(q,{x:0,y,z:0}),true);
   }
 }
 
@@ -96,7 +109,6 @@ function holdStop(hive, stop) {
  * cell so a counterweight and a second row have their real moment arms. */
 function loadTorque(ctx, hive) {
   const pivot = hive.body.translation(), local = quatConj(hive.anchor.rotation());
-  const direction = hive.heldAt === 0 ? -Math.sign(hive.alt) : Math.sign(hive.alt);
   let moment = 0;
   for (const piece of ctx.pieces) {
     const p = piece.body.translation();
@@ -106,7 +118,7 @@ function loadTorque(ctx, hive) {
     const v = piece.body.linvel();
     if (Math.hypot(v.x,v.y,v.z) > .15) continue;
     if (insideCell(hive, hive.cells.A, p) || insideCell(hive, hive.cells.B, p)) {
-      moment += direction * lever.x * piece.body.mass() * -GRAVITY;
+      moment += lever.x * piece.body.mass() * -GRAVITY;
     }
   }
   return moment;
@@ -129,7 +141,7 @@ export function updateStuck(ctx, hive, h) {
     return;
   }
   const nominal = HIVE.mass * -GRAVITY * HIVE.comRadius * Math.sin(HIVE.tilt) + HIVE.hingeFriction;
-  const torque = loadTorque(ctx, hive);
+  const torque = loadTorque(ctx, hive) * (hive.heldAt === 0 ? -Math.sign(hive.alt) : Math.sign(hive.alt));
   hive.stuck = torque >= nominal;
   hive.overloadTime = torque >= nominal + ctx.tuning.hiveExtraTorqueNm ? hive.overloadTime + h : 0;
   if (hive.overloadTime >= HIVE.breakaway.loadSeconds) releaseStop(hive);
@@ -153,7 +165,7 @@ export function hiveAngle(hive) {
  * Compliant stop pads: compression-only spring-damper past each stop's contact angle (tuning).
  * Call once per substep before world.step(). @param {Hive} hive @param {number} h substep seconds
  */
-export function applyStopPads(hive, h) {
+export function applyStopPads(hive, h, ctx) {
   const body = hive.body, a = rotate(hive.anchor.rotation(),HINGE_AXIS);
   if (body.isSleeping() || hive.heldAt !== null) return;
   const {travel, stiffness, damping, maxTorque} = HIVE.stops;
@@ -161,8 +173,22 @@ export function applyStopPads(hive, h) {
   const angle = hiveAngle(hive);
   const w = body.angvel();
   const omega = w.x * a.x + w.y * a.y + w.z * a.z;
+  // A turning point is normal. A stationary arm between the stops is not.
+  // Suppress dry friction there at very low speeds. Resolve a sustained
+  // balance using the signed gravity moment of the arm and both loads.
+  const between = angle > lo+.005 && angle < hi-.005;
+  hive.quietTime = between && Math.abs(omega)<.035 ? hive.quietTime+h : 0;
+  const friction = HIVE.hingeFriction * (between ? Math.min(1,Math.abs(omega)/.06) : 1);
   // Dry bearing friction: constant while swinging, never enough in one substep to reverse the arm.
-  let torque = -Math.sign(omega) * Math.min(HIVE.hingeFriction, HIVE.inertia * Math.abs(omega) / h);
+  let torque = -Math.sign(omega) * Math.min(friction, HIVE.inertia * Math.abs(omega) / h);
+  if (hive.quietTime > .18) {
+    const phase = angle - hive.alt/2;
+    const moment = HIVE.mass * -GRAVITY * HIVE.comRadius * Math.sin(phase) - loadTorque(ctx,hive);
+    // A perfectly level empty arm returns toward its last stop on a tie.
+    const back = hive.state === 'rest' ? -Math.sign(hive.alt) : Math.sign(hive.alt);
+    const direction = Math.abs(moment) > 1e-5 ? Math.sign(moment) : back;
+    torque += direction * .075;
+  }
   if (angle < lo) torque += stiffness * Math.min(travel, lo - angle) - damping * Math.min(0, omega);
   else if (angle > hi) torque += -stiffness * Math.min(travel, angle - hi) - damping * Math.max(0, omega);
   torque = Math.max(-maxTorque, Math.min(maxTorque, torque));

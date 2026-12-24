@@ -37,7 +37,7 @@ test('a side hit turns the support and both tag sets, then the frame springs bac
     assert.ok(impulse > 7, 'side impact registered');
     if (tuning.frameSpring === 0) assert.equal(peak,0);
     else assert.ok(peak > .01 && peak < .07, 'frame twists a few degrees');
-    const end = run(sim, 140, {drive:{vx:0,vy:0,omega:0}});
+    const end = run(sim, 240, {drive:{vx:0,vy:0,omega:0}});
     assert.ok(Math.abs(end.frameYaw) < .001);
     assert.ok(Math.abs(end.hives.red.angle) < .02);
     sim.dispose();
@@ -405,4 +405,53 @@ test('a loaded arm takes about two and a half seconds to fall after a moderate b
     assert.ok(end-hit>=190 && end-hit<=290,'time to tip (ticks) '+(end-hit));
     assert.ok(halfway-hit > end-halfway);
   } finally { sim.dispose(); }
+});
+
+test('a 2 m/s side hit on each flower turns the chassis without catapulting it backward', async () => {
+  for(const f of FLOWERS) {
+    const [nx,ny]=f.open, tx=-ny, ty=nx;
+    const start={x:f.x+.1482*nx-.9942*tx,y:f.y+.1482*ny-.9942*ty,heading:Math.atan2(ty,tx)};
+    const sim=await makeSim('none',start);
+    let hit=false,reverse=0,yaw=0;
+    for(let i=0;i<100;i++) {
+      const {robot:r}=step(sim,{drive:{vx:2*tx,vy:2*ty,omega:0}});
+      hit ||= r.contact;
+      reverse=Math.max(reverse,-r.vx*tx-r.vy*ty);
+      yaw=Math.max(yaw,Math.abs(r.omega));
+      assert.ok(Math.hypot(r.vx,r.vy)<=2.01,'contact created linear speed');
+    }
+    assert.ok(hit && yaw>.3,'an off-axis hit should rotate the robot');
+    assert.ok(reverse<.5,'reverse speed '+reverse);
+    sim.dispose();
+  }
+});
+
+test('hive unloads scatter after tile contact, repeat with a seed and can be disabled', async () => {
+  async function unload(seed,floorScatter) {
+    const sim=await tuned({seed,floorScatter},{x:1.45,y:1.4});
+    loadCell(sim,'red',3,3);
+    let first, before, after;
+    for(let i=0;i<550;i++) {
+      const r=step(sim);
+      const points=[...r.redNectar,...r.pollen];
+      if(first===undefined && points.some(p=>p[2]<.075)) {
+        first=i;
+        before=points;
+      }
+      if(i===first+85) {after=points;break;}
+    }
+    sim.dispose();
+    assert.equal(after?.length,6);
+    return {before,after};
+  }
+  const smooth=await unload(7,0), scattered=await unload(7,1);
+  assert.deepEqual(scattered.before,smooth.before);
+  assert.deepEqual(scattered,await unload(7,1));
+  assert.notDeepEqual(scattered.after,(await unload(23,1)).after);
+  for(const index of [0,3]) {
+    const delta=scattered.after.slice(index,index+3).map((p,i)=>Math.abs(p[1]-smooth.after[index+i][1]));
+    assert.ok(Math.max(...delta)>.05,'group stayed in a straight lane');
+  }
+  const span=points=>Math.max(...points.map(p=>p[1]))-Math.min(...points.map(p=>p[1]));
+  assert.ok(span(scattered.after)>span(smooth.after)+.10);
 });

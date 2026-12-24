@@ -140,19 +140,29 @@ export function applyDrive(robot, drive, h, remaining = h) {
  * @returns {{contact:boolean, force:number, frameX:number, frameY:number}}
  */
 export function measureContact(ctx, robot, h, before) {
-  let contact = false, impulse = 0, onFrame = false;
+  let contact = false, impulse = 0, jx = 0, jy = 0;
   ctx.world.contactPairsWith(robot.collider, (other) => {
     if (!ctx.structures.has(other.handle)) return;
-    ctx.world.contactPair(robot.collider, other, (manifold) => {
+    ctx.world.contactPair(robot.collider, other, (manifold, flipped) => {
+      let normalImpulse = 0;
       for (let i = 0; i < manifold.numContacts(); i++) {
         if (manifold.contactDist(i) <= CONTACT_SLOP) contact = true;
-        if (manifold.contactImpulse(i) > 0 && ctx.frame.has(other.handle)) onFrame = true;
-        impulse += manifold.contactImpulse(i);
+        normalImpulse += manifold.contactImpulse(i);
+      }
+      impulse += normalImpulse;
+      if (normalImpulse && ctx.frame.has(other.handle)) {
+        const n = manifold.normal(), j = flipped ? -normalImpulse : normalImpulse;
+        jx += n.x*j;
+        jy += n.y*j;
       }
     });
   });
-  const after=robot.body.linvel(), factor=onFrame ? robot.config.mass/h : 0;
-  return {contact, force: impulse/h, frameX: factor*(before.x-after.x), frameY: factor*(before.y-after.y)};
+  // Use only the frame normal, excluding glancing slides and simultaneous
+  // impacts elsewhere. Bound it by the measured loss of chassis momentum.
+  const after = robot.body.linvel(), j = Math.hypot(jx,jy);
+  const lost = j ? robot.config.mass*((before.x-after.x)*jx + (before.y-after.y)*jy)/j : 0;
+  const factor = j ? Math.max(0,Math.min(1,lost/j))/h : 0;
+  return {contact, force: impulse/h, frameX: factor*jx, frameY: factor*jy};
 }
 
 /** Reply fields. @param {Robot} robot */

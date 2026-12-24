@@ -114,6 +114,7 @@ final class Signals {
         out("Scenario/floorBounce", r.scenario.floorBounce);
         out("Scenario/rollDecel", r.scenario.rollDecel);
         out("Scenario/hiveExtraTorqueNm", r.scenario.hiveExtraTorqueNm);
+        out("Scenario/hiveImpactScale", r.scenario.hiveImpactScale);
         out("Scenario/funnelNeckMm", r.scenario.funnelNeckMm);
         out("Scenario/funnelAngleDegrees", r.scenario.funnelAngleDegrees);
         out("Scenario/mouthExposureMm", r.scenario.mouthExposureMm);

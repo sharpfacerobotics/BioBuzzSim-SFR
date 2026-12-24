@@ -19,7 +19,9 @@ public class Live {
 
     @Test public void driverStation() throws Exception {
         enableDiscovery();
-        Rig rig = new Rig(Scenario.load());
+        Scenario settings = Scenario.load();
+        if (settings.viewer) LitViewer.launch();
+        Rig rig = new Rig(settings);
         Session session = new Session(rig);
         DriverStation station = new DriverStation(rig.liveConfig(), SimSession.modes(),
                 rig.battery::getVoltage, rig.scenario.stationRefreshMs);

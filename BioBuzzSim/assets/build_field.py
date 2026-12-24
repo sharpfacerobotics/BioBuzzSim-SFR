@@ -77,6 +77,35 @@ def component(model, binary, index, pivot):
     return compact, bytes(data)
 
 
+def enable_component_shadows(path):
+    """The desktop RobotManager excludes each component's last mesh from
+    shadow casting (the base robot ends in its swerve overlay). The worker
+    groups opaque primitives first, then transparent ones. Reserve its last
+    slot with a zero-area transparent triangle on opaque-only components.
+    No pixels, extents, component IDs or collision surfaces are added.
+    """
+    model, binary = read_glb(path)
+    if any(m.get('alphaMode') == 'BLEND' and
+           m['pbrMetallicRoughness'].get('baseColorFactor', [1]*4)[3] < .75
+           for m in model['materials']):
+        return
+    # Reuse one vertex on the component. Repeating its index is intentional.
+    mesh = model['meshes'][0]
+    attributes = mesh['primitives'][0]['attributes']
+    if 'POSITION' not in attributes or 'NORMAL' not in attributes:
+        raise ValueError(f'Missing surface data in {path}')
+    model['bufferViews'].append(dict(buffer=0, byteOffset=len(binary), byteLength=6, target=34963))
+    binary += bytes(8)
+    model['buffers'][0]['byteLength'] = len(binary)
+    model['accessors'].append(dict(bufferView=len(model['bufferViews'])-1,
+                                   componentType=5123, count=3, type='SCALAR'))
+    model['materials'].append(dict(name='Shadow slot', alphaMode='BLEND',
+                                  pbrMetallicRoughness=dict(baseColorFactor=[0,0,0,0])))
+    mesh['primitives'].append(dict(attributes=attributes, indices=len(model['accessors'])-1,
+                                   material=len(model['materials'])-1))
+    write_glb(path, model, binary)
+
+
 def build(stock, output):
     config = json.loads((stock/'config.json').read_text())
     model, binary = read_glb(stock/'model.glb')
@@ -146,6 +175,10 @@ def build(stock, output):
         config['gamePieces'][0]['stagedObjects'].append(name)
         write_glb(robot/f"model_{len(rig['components'])}.glb", *component(model,binary,index,base))
         rig['components'].append(dict(zeroedPosition=[0,0,PARK], zeroedRotations=[]))
+    # Opaque mechanisms, frame and flowers need the reserved shadow slot.
+    # Leave light spill and translucent walls and hives as supplied.
+    for i in [*range(13), *range(37,42)]:
+        enable_component_shadows(robot/f'model_{i}.glb')
     write_glb(field/'model.glb', model, binary)
     for i in range(3):
         shutil.copyfile(stock/f'model_{i}.glb', field/f'model_{i}.glb')

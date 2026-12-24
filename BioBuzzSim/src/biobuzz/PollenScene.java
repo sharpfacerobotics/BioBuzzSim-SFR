@@ -153,12 +153,12 @@ final class PollenScene {
                 for (int j = 0; j < remaining; j++) {
                     int index = zone < 4 ? j : j + 4 - remaining;
                     Pose3d piece = staged(zone, index, j == 0 ? 0 : p);
-                    if (j == 0 && p > 0) piece = collect(robot, piece, p, flow.count);
+                    if (j == 0 && p > 0) piece = collect(robot, piece, p, flow);
                     all.add(piece);
                 }
             }
         } else if (rig.scenario.supply == Scenario.Supply.BENCH && pickup > 0) {
-            all.add(collect(robot, onRobot(robot, .30, RADIUS), pickup, flow.count));
+            all.add(collect(robot, onRobot(robot, .30, RADIUS), pickup, flow));
         }
         addCarried(rig, robot, all);
         for (Flight flight : released) all.add(flight.pose);
@@ -201,13 +201,15 @@ final class PollenScene {
     // Use the same advancing centre for contact with a following ball and for the display.
     static double[] entering(double[] p, PollenFlow flow) {
         if (flow.pickupProgress() <= 0 || flow.count >= PollenFlow.CAPACITY) return p;
-        Pose3d local = collect(new MotionVector(0,0,0), at(p[0],p[1],p[2]), flow.pickupProgress(), flow.count);
+        Pose3d local = collect(new MotionVector(0,0,0), at(p[0],p[1],p[2]), flow.pickupProgress(), flow);
         return new double[]{local.getX(), local.getY(), local.getZ(), 0, 0, 0};
     }
 
-    private static Pose3d collect(MotionVector robot, Pose3d start, double p, int slot) {
+    private static Pose3d collect(MotionVector robot, Pose3d start, double p, PollenFlow flow) {
         double distance = p*p*(3-2*p);
         if (distance < .28) return interpolate(start, path(robot, 4), distance/.28);
+        // Track the moving tail of the queue across a simultaneous shot.
+        double slot = Math.max(0, flow.count - flow.feedProgress());
         return path(robot, 4 - (4-slot)*(distance-.28)/.72);
     }
 

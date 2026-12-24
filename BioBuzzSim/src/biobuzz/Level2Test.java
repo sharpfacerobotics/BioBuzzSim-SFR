@@ -22,6 +22,18 @@ import static org.junit.Assert.*;
 public class Level2Test {
     @Rule public TemporaryFolder temp = new TemporaryFolder();
 
+    @Test public void canChooseTheViewerPerRunWithoutDisablingCamerasOrPhysics() throws Exception {
+        Path file = temp.newFile().toPath();
+        Files.write(file, "viewer=false\nphysics=BRIDGE\ncameraFrames=true\nfloorScatter=.75\n".getBytes("UTF-8"));
+        Properties overrides = new Properties();
+        Scenario off = Scenario.load(file, overrides);
+        assertFalse(off.viewer);
+        assertTrue(off.cameraFrames);
+        assertTrue(PhysicsBridge.tuning(off, 7).contains("\"floorScatter\":0.75"));
+        overrides.setProperty("biobuzz.viewer", "true");
+        assertTrue(Scenario.load(file, overrides).viewer);
+    }
+
     @Test public void tuningFileIsValidAndOneRunOverridesWin() throws Exception {
         Scenario.load(Paths.get("tuning.properties"), new Properties());
         Path file = temp.newFile().toPath();
@@ -34,7 +46,7 @@ public class Level2Test {
         assertEquals(810, s.turretRate, 0);
         assertEquals(.9, s.feed.seconds, 1e-9);
         for (String bad : new String[]{"driveFoward=78", "driveForward=NaN", "driveForward=70 ips",
-                "rampUpSeconds=0", "turretDelayMs=-1"}) {
+                "rampUpSeconds=0", "turretDelayMs=-1", "viewer=maybe", "floorScatter=-1"}) {
             Files.write(file, bad.getBytes("UTF-8"));
             try {
                 Scenario.load(file, new Properties());

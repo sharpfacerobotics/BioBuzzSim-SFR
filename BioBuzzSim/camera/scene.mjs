@@ -2,11 +2,12 @@
 // All shapes and sizes come from physics/shapes.mjs and physics/constants.mjs, so pictures and
 // collisions agree. Colours and lighting are chosen here and are all assumptions.
 
-import {FIELD_HALF, FLOWERS, NECTAR_RADIUS, POLLEN_RADIUS} from '../physics/constants.mjs';
+import {FIELD_HALF, FLOWERS, ROBOT_DEFAULTS, ROBOT_CLEARANCE, NECTAR_RADIUS, POLLEN_RADIUS} from '../physics/constants.mjs';
 import {add, quatAxisAngle, quatMul, rotate, sub, Z_AXIS} from '../physics/geometry.mjs';
 import {fieldBoxes, flowerBoxes, hiveBoxes, hiveFrameBoxes, tagPoses, wallPanels} from '../physics/shapes.mjs';
 import {toCamera, turnToCamera, unit} from './pinhole.mjs';
 import {clear, drawBall, drawTag, fillFace, pixelWord, shadeFace} from './raster.mjs';
+import {lighting} from './lighting.mjs';
 import {BORDER_CELLS, tagGrid} from './tag-pattern.mjs';
 
 /** @typedef {import('./pinhole.mjs').V3} V3 */
@@ -19,6 +20,8 @@ import {BORDER_CELLS, tagGrid} from './tag-pattern.mjs';
  * @property {number[][]} pollen @property {number[][]} redNectar @property {number[][]} blueNectar
  * @property {{red:{angle:number},blue:{angle:number}}} hives
  * @property {number[][]} [walls]
+ * @property {{x:number,y:number,heading:number}} [robot]
+ * @property {string} [lamp]
  * @property {number} [frameYaw]
  * @property {number[][]} [flowers] world coordinates, then quaternion wxyz
  * @property {Tag[]} [tags] left out: taken from the HIVE angles
@@ -39,15 +42,9 @@ const TAG_WHITE = [250, 250, 250], TAG_BLACK = [22, 22, 22];
 // orange-leaning red gets a thin "yellow" outline there, in the real SDK as well.
 const YELLOW = [250, 206, 34], RED = [216, 26, 64], BLUE = [24, 74, 214];
 
-const SUN = unit([0.35, 0.25, 0.9]); // overhead venue lights, slightly off vertical so sides differ
-const AMBIENT = 0.68; // high, because light tiles and many lamps fill the shadows
-const DIRECT = 0.32;
-
-const brightness = (facing) => AMBIENT + DIRECT * Math.max(0, facing);
-const lit = (rgb, normal) => {
-  const s = brightness(normal[0] * SUN[0] + normal[1] * SUN[1] + normal[2] * SUN[2]);
-  return rgb.map((c) => c * s);
-};
+const lit = (rgb,s) => rgb.map(c => c*s);
+const palette = rgb => Uint32Array.from({length:256},(_,i)=>pixelWord(lit(rgb,i/200)));
+const TILE_LIGHT = palette(TILE), SEAM_LIGHT = palette(SEAM);
 
 const FACE_SIGNS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
 const AXES = /** @type {const} */ (['x', 'y', 'z']);
@@ -92,24 +89,61 @@ export function mountedBoxes(world) {
   return boxes;
 }
 
+// Mix in linear light, approximately gamma 2. Reuse a pixel to avoid
+// allocating a typed array per sample on the 1280x720 webcam.
+const scratch = new Uint8ClampedArray([0,0,0,255]), packed = new Uint32Array(scratch.buffer);
+
+function lampWord(rgb,s,power,tint) {
+  for(let j=0;j<3;j++) scratch[j]=rgb[j]*Math.sqrt(s*s+power*tint[j]);
+  return packed[0];
+}
+
+const litPalettes=new WeakMap();
+function floorColors(lamp) {
+  if (!lamp) return [TILE_LIGHT, SEAM_LIGHT];
+  if (!litPalettes.has(lamp.rgb)) {
+    litPalettes.set(lamp.rgb,[TILE,SEAM].map(base=>{
+      const colors=new Uint32Array(65536);
+      for(let i=0;i<colors.length;i++) colors[i]=lampWord(base,(i&255)/200,(i>>8)/100,lamp.rgb);
+      return colors;
+    }));
+  }
+  return litPalettes.get(lamp.rgb);
+}
+
 /** Tiles with seams inside the wall, plain floor outside. @param {View} view @returns {import('./raster.mjs').Shader} */
-function floorShader(view) {
+function floorShader(view,light) {
   const {at, right, down, forward} = view;
-  const [tile, seam, room] = [TILE, SEAM, ROOM_FLOOR].map((rgb) => pixelWord(lit(rgb, [0, 0, 1])));
+  const [tile,seam]=floorColors(light.lamp);
+  const room = pixelWord(ROOM_FLOOR);
   const [rx, ry] = right, [dx, dy] = down, [fx, fy] = forward, [ax, ay] = at;
   const offSeam = (v) => Math.abs(v - Math.floor(v / TILE_SIZE + 0.5) * TILE_SIZE);
   return (x, y, z) => {
     const wx = ax + x * rx + y * dx + z * fx, wy = ay + x * ry + y * dy + z * fy;
     if (Math.abs(wx) > FIELD_HALF || Math.abs(wy) > FIELD_HALF) return room;
-    return offSeam(wx) < SEAM_HALF || offSeam(wy) < SEAM_HALF ? seam : tile;
+    const colors = offSeam(wx) < SEAM_HALF || offSeam(wy) < SEAM_HALF ? seam : tile;
+    return colors[light.tile(wx,wy)];
   };
 }
 
 /** @param {import('./raster.mjs').Canvas} canvas @param {View} view @param {Face} face @param {any} floor */
-function drawFace(canvas, view, face, floor) {
+function drawFace(canvas, view, face, floor, light) {
   const points = face.points.map((p) => toCamera(view, p)), normal = turnToCamera(view, face.normal);
   if (face.part === 'floor' && face.normal[2] > 0.5) shadeFace(canvas, points, normal, floor);
-  else fillFace(canvas, points, normal, lit(PART_COLORS[face.part] ?? TILE, face.normal));
+  else {
+    const center = face.points[0].map((a,i)=>(a+face.points[2][i])/2);
+    const base=PART_COLORS[face.part] ?? TILE, s=light.surface(center,face.normal);
+    if (!light.lamp?.near(center,face.points[0])) fillFace(canvas, points, normal, lit(base,s));
+    else {
+      // Sample at the actual hit location so a long wall can have a small bright patch.
+      const {at,right:r,down:d,forward:f}=view;
+      shadeFace(canvas,points,normal,(x,y,z)=>{
+        const power=light.lamp.surface(at[0]+r[0]*x+d[0]*y+f[0]*z,at[1]+r[1]*x+d[1]*y+f[1]*z,
+          at[2]+r[2]*x+d[2]*y+f[2]*z,face.normal);
+        return lampWord(base,s,power,light.lamp.rgb);
+      },Math.max(1,Math.round(canvas.width/240)));
+    }
+  }
 }
 
 /**
@@ -119,21 +153,30 @@ function drawFace(canvas, view, face, floor) {
 export function drawScene(canvas, view, world) {
   clear(canvas, BACKDROP);
   const {red, blue} = world.hives;
-  const floor = floorShader(view);
   const moving = mountedBoxes(world);
   moving.push(...wallPanels(world.walls));
-  for (const face of FIELD_FACES) drawFace(canvas, view, face, floor);
-  for (const face of moving.flatMap(boxFaces)) drawFace(canvas, view, face, floor);
+  const faces = moving.flatMap(boxFaces);
+  // The chassis blocks ceiling light, even though it is hidden from its own cameras.
+  let casters = faces;
+  if (world.robot) {
+    const {length,width,height} = ROBOT_DEFAULTS, {x,y,heading} = world.robot;
+    casters = faces.concat(boxFaces({part:'robot',center:{x,y,z:ROBOT_CLEARANCE+height/2},
+      half:{x:length/2,y:width/2,z:height/2},quat:quatAxisAngle(Z_AXIS,heading)}));
+  }
+  const light = lighting(canvas,casters,world);
+  const floor = floorShader(view,light);
+  for (const face of FIELD_FACES) drawFace(canvas, view, face, floor, light);
+  for (const face of faces) drawFace(canvas, view, face, floor, light);
   const tags = world.tags ?? [...tagPoses('red', red.angle, world.frameYaw), ...tagPoses('blue', blue.angle, world.frameYaw)];
   for (const tag of tags) {
-    const normal = unit(tag.n);
+    const normal = unit(tag.n), intensity=light.surface(tag.c,normal);
+    const power=light.lamp?.surface(...tag.c,normal) ?? 0;
+    const paper=rgb=>power ? rgb.map((c,j)=>c*Math.sqrt(intensity*intensity+power*light.lamp.rgb[j])) : lit(rgb,intensity);
     drawTag(canvas, toCamera(view, tag.c), turnToCamera(view, normal), turnToCamera(view, unit(tag.u)),
-      tag.size / BORDER_CELLS, tagGrid(tag.id), lit(TAG_WHITE, normal), lit(TAG_BLACK, normal));
+      tag.size / BORDER_CELLS, tagGrid(tag.id), paper(TAG_WHITE), paper(TAG_BLACK));
   }
-  const sun = turnToCamera(view, SUN);
-  const light = (x, y, z) => brightness(x * sun[0] + y * sun[1] + z * sun[2]);
   const balls = (list, radius, rgb) => {
-    for (const p of list) drawBall(canvas, toCamera(view, p), radius, rgb, light);
+    for (const p of list) drawBall(canvas, toCamera(view, p), radius, rgb, light.sphere(view,p,radius),light.lamp?.sphere(view,p,radius));
   };
   balls(world.pollen, POLLEN_RADIUS, YELLOW);
   balls(world.redNectar, NECTAR_RADIUS, RED);

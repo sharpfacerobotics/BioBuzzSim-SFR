@@ -2,8 +2,10 @@ package biobuzz;
 
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import org.codeblooded.ftcodesim.ascope.boundaries.MotionVector;
+import org.firstinspires.ftc.teamcode.robot.Intake;
 import org.firstinspires.ftc.teamcode.robot.Lights;
 import org.firstinspires.ftc.teamcode.robot.RobotHardware;
+import org.firstinspires.ftc.teamcode.robot.Trigger;
 import org.junit.Test;
 import org.psilynx.psikit.core.wpi.math.Pose3d;
 import org.psilynx.psikit.core.wpi.math.Rotation3d;
@@ -123,6 +125,35 @@ public class Level3Test {
             assertFalse(r.flow.jammed);
             double x = PollenScene.carried(r)[4].getX() - r.drive.getPosition().toFtcCoords().x;
             assertEquals(.008, x + Funnel.RADIUS - Funnel.FRONT, .0002);
+        } finally { r.close(); }
+    }
+
+    @Test public void holdingFirePullsBothWaitingPiecesThroughWithoutCyclingTheIntake() {
+        Rig r = row(2, 4, 0, 0);
+        try {
+            for (int i=0; i<100; i++) stepRollers(r);
+            assertEquals(4, r.flow.count);
+            assertEquals(2, r.physics.mouth.size());
+            assertFalse(r.flow.jammed);
+            Intake intake = new Intake(r.intake, r.left, r.right);
+            Trigger trigger = new Trigger(r.trigger);
+            int queueEdges = 0, exitEdges = 0;
+            for (int i=0; i<210; i++) {
+                boolean queue = r.flow.queueBlocked(), exit = r.flow.exitBlocked();
+                intake.updateIntake(trigger.fire(true, true), false, false);
+                r.flywheel.speed = 1400;
+                stepRollers(r);
+                if (!queue && r.flow.queueBlocked()) queueEdges++;
+                if (!exit && r.flow.exitBlocked()) exitEdges++;
+                assertTrue(r.flow.count <= PollenFlow.CAPACITY);
+                assertEquals(6, PollenScene.carried(r).length + r.flow.exited);
+                assertEquals(40, r.physics.pollen.length + PollenScene.carried(r).length);
+            }
+            assertEquals(6, r.flow.exited);
+            assertEquals(6, exitEdges);
+            assertEquals(2, queueEdges);
+            assertEquals(2, r.flow.collected);
+            assertTrue(r.physics.mouth.isEmpty());
         } finally { r.close(); }
     }
 

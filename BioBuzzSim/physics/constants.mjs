@@ -20,11 +20,11 @@ export const MAX_DT = 0.1; // assumption: refuse longer protocol steps
 export const FRICTION = 0.6; // tuning: pieces and structures
 // Starting estimates for outgoing / incoming normal speed. Fixed surfaces use the
 // lower of the two values. Tune from a drop test (sqrt(rebound height / drop height)).
-// `robot` is a piece hitting the chassis; `recoil` is the chassis hitting a wall, FLOWER or HIVE frame.
-export const BOUNCE = {piece: .60, tile: .50, hive: .25, wall: .34, robot: .35, recoil: .44};
+// `robot` is a piece hitting the chassis; `recoil` is the chassis hitting a wall or HIVE frame. A compliant flower has a lower cap.
+export const BOUNCE = {piece: .60, tile: .55, hive: .25, wall: .34, robot: .35, recoil: .44, flower: .14};
 export const ROLL_DECEL = .22; // m/s² once rolling on tiles, estimate
 /** Settings a caller may send with init (protocol "tuning"). Estimates; HIVE faults are off unless asked for. */
-export const TUNING_DEFAULTS = {floorBounce: BOUNCE.tile, rollDecel: ROLL_DECEL, chassisRestitution: BOUNCE.recoil, wallSpring: 6000, frameSpring: 8500, flowerSpring: 950, hiveStuckPercent: 0, hiveExtraTorqueNm: .13, intakeRow: 0, seed: 1};
+export const TUNING_DEFAULTS = {floorBounce: BOUNCE.tile, floorScatter: 1, rollDecel: ROLL_DECEL, chassisRestitution: BOUNCE.recoil, wallSpring: 6000, frameSpring: 8500, flowerSpring: 950, hiveStuckPercent: 0, hiveExtraTorqueNm: .13, hiveImpactScale: 1, intakeRow: 0, seed: 1};
 
 /** Game pieces. */
 export const POLLEN_RADIUS = 0.071 / 2; // manual: POLLEN 0.071 m diameter
@@ -74,8 +74,8 @@ export const HIVE = {
   frameWidth: 1.2565, // manual fig 9-8: frame width, along FTC Y (between the two triangles' feet)
   frameDepth: 0.9895, // manual fig 9-8: frame depth, along FTC X (one triangle's base bar)
   pivotHeight: 1.1165, // manual fig 9-8
-  apexY: 0.39, // read off manual fig 9-10 (triangles lean inward): |y| of each apex, approximate
-  beam: 0.04, // assumption: square frame tube
+  apexY: .32375, // bearing spacing in the FTC V1 field assembly
+  beam: .0254, // V1 am-5876 square leg cross section
   pivotY: 0.6475 / 2, // manual fig 9-10: HIVE centre to centre 0.6475
   armLength: 1.090, // manual fig 9-9: overall 42.91 in
   cellLength: 0.3058, // manual fig 9-9: 12.04 in per CELL along the arm
@@ -101,9 +101,9 @@ export const HIVE = {
   alternate: {blue: Math.PI / 3, red: -Math.PI / 3}, // tuning: joint angle of the second stop
   restingSpeed: 0.05, // assumption: a piece slower than this (m/s) is resting
   hingeFriction: 0.015, // assumption: kinetic (sliding) bearing torque while the arm swings, N m
-  // Estimated lever arm for the portion of a support impact coupled into
-  // each arm. Both bearings follow the frame. Limit energy from extreme contacts.
-  impact: {lever: .0014, maxAngularImpulse: .20},
+  // Estimate from Playoff 6. Small impacts mostly excite the frame.
+  // Hard rams flex the support enough to transfer more energy to the arm.
+  impact: {lever: .0014, softSpeed: 1.02, hardSpeed: 1.55, flexLever: .0096, maxAngularImpulse: .212},
   // A poorly balanced HIVE needs extra moment at the stop. A brief landing
   // should not count as a whole extra load. Frame impulse is in N s.
   breakaway: {loadSeconds: .15, frameImpulse: 7},

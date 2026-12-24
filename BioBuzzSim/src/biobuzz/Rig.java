@@ -207,7 +207,7 @@ final class Rig implements SimHardwareMechanism {
             if (cameras != null) {
                 cameras.publish(new CameraFeed.Snapshot(physics.time, at[0], at[1], at[2], yaw, physics.pollen,
                         physics.redNectar, physics.blueNectar, physics.redAngle, physics.blueAngle, physics.tags, physics.walls,
-                        physics.frameYaw, physics.flowers));
+                        physics.frameYaw, physics.flowers, MechanismPoses.color(lightPosition).name()));
             }
             vision.see(at[0], at[1], at[2], yaw, physics);
         }

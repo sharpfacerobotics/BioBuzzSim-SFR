@@ -71,12 +71,14 @@ final class PhysicsBridge implements AutoCloseable {
     /** The init request's optional physics settings. */
     static String tuning(Scenario s, int seed) {
         return ",\"tuning\":{\"floorBounce\":" + Json.num(s.floorBounce) + ",\"rollDecel\":" + Json.num(s.rollDecel)
+                + ",\"floorScatter\":" + Json.num(s.floorScatter)
                 + ",\"wallSpring\":" + Json.num(s.wallSpring)
                 + ",\"frameSpring\":" + Json.num(s.frameSpring)
                 + ",\"flowerSpring\":" + Json.num(s.flowerSpring)
                 + ",\"chassisRestitution\":" + Json.num(s.chassisRestitution)
                 + ",\"hiveStuckPercent\":" + Json.num(s.hiveStuckPercent)
                 + ",\"hiveExtraTorqueNm\":" + Json.num(s.hiveExtraTorqueNm)
+                + ",\"hiveImpactScale\":" + Json.num(s.hiveImpactScale)
                 + ",\"intakeRow\":" + s.intakeRow + ",\"seed\":" + seed + "}";
     }
 

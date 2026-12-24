@@ -17,7 +17,7 @@ final class PollenScene {
     // Robot-relative X and Z, from trigger exit back along the feed path to the mouth.
     private static final double[][] PATH = {
             {MechanismPoses.PIVOT_X, .213}, {-.043, .139}, {.007, .084},
-            {.079, .061}, {.194, .045}, {.265, RADIUS}
+            {.079, .061}, {.151, .045}, {.265, RADIUS}
     };
     private final List<Flight> released = new ArrayList<>();
     private int preloads = -1;
@@ -62,22 +62,24 @@ final class PollenScene {
         if (r.scenario.supply == Scenario.Supply.BENCH && released.size() > 40) released.remove(0);
     }
 
-    /** Field-frame {x, y, z, vx, vy, vz} of a piece leaving the muzzle, or the mouth when reversing. */
+    /** Field-frame {x, y, z, vx, vy, vz, wx, wy} of a piece leaving the muzzle, or the mouth when reversing. */
     static double[] launch(Rig r, boolean reverse) {
         MotionVector pose = r.drive.getPosition().toFtcCoords(), velocity = r.drive.getVelocity();
         double yaw = pose.theta + (reverse ? 0 : MechanismPoses.yaw(r));
         Pose3d initial = reverse ? path(pose, 5) : muzzle(pose, yaw);
-        double angle = Math.toRadians(r.scenario.exitAngle);
-        double speed = r.flywheel.launchSpeed();
+        double angle = Math.toRadians(r.flow.shots.elevation);
+        double speed = r.flywheel.launchSpeed() * r.flow.shots.speedScale;
         double horizontal = reverse ? .65 : speed * Math.cos(angle);
         double vertical = reverse ? .38 : speed * Math.sin(angle);
         // Inherit chassis translation, rotation around the chassis and rotation around the turret.
         double vx = -velocity.y * INCH - velocity.theta * (initial.getY() - pose.y);
         double vy = velocity.x * INCH + velocity.theta * (initial.getX() - pose.x);
         double tangent = reverse ? 0 : .020 * Math.toRadians(r.turret.ticksPerSecond / TurretAxis.TICKS_PER_DEG);
+        // The wheel contacts the back of the ball and the fixed guide contacts the front.
+        double spin = reverse ? 0 : r.scenario.spinRatio * speed / .0355;
         return new double[] {initial.getX(), initial.getY(), initial.getZ(),
                 vx + horizontal*Math.cos(yaw) - tangent*Math.sin(yaw),
-                vy + horizontal*Math.sin(yaw) + tangent*Math.cos(yaw), vertical};
+                vy + horizontal*Math.sin(yaw) + tangent*Math.cos(yaw), vertical, -spin*Math.sin(yaw), spin*Math.cos(yaw)};
     }
 
     private static final class Flight {
@@ -151,22 +153,32 @@ final class PollenScene {
                 for (int j = 0; j < remaining; j++) {
                     int index = zone < 4 ? j : j + 4 - remaining;
                     Pose3d piece = staged(zone, index, j == 0 ? 0 : p);
-                    if (j == 0 && p > 0) piece = collect(robot, piece, p, flow.count);
+                    if (j == 0 && p > 0) piece = collect(robot, piece, p, flow);
                     all.add(piece);
                 }
             }
         } else if (rig.scenario.supply == Scenario.Supply.BENCH && pickup > 0) {
-            all.add(collect(robot, onRobot(robot, .30, RADIUS), pickup, flow.count));
+            all.add(collect(robot, onRobot(robot, .30, RADIUS), pickup, flow));
         }
         addCarried(rig, robot, all);
         for (Flight flight : released) all.add(flight.pose);
         return all.toArray(new Pose3d[0]);
     }
 
-    /** Only the pieces inside the funnel. physics=BRIDGE adds them to the helper's free pieces. */
+    static Pose3d waiting(MotionVector robot, double[] p) {
+        return at(robot.x + p[0]*Math.cos(robot.theta) - p[1]*Math.sin(robot.theta),
+                robot.y + p[0]*Math.sin(robot.theta) + p[1]*Math.cos(robot.theta), p[2]);
+    }
+
+    /** Pieces in the funnel and the mouth. physics=BRIDGE adds them to the helper's free pieces. */
     static Pose3d[] carried(Rig rig) {
         List<Pose3d> all = new ArrayList<>(PollenFlow.CAPACITY);
-        addCarried(rig, rig.drive.getPosition().toFtcCoords(), all);
+        MotionVector robot = rig.drive.getPosition().toFtcCoords();
+        addCarried(rig, robot, all);
+        for (int i = 0; i < rig.physics.mouth.size(); i++) {
+            double[] p = rig.physics.mouth.get(i);
+            all.add(waiting(robot, i == 0 ? entering(p, rig.flow) : p));
+        }
         return all.toArray(new Pose3d[0]);
     }
 
@@ -186,9 +198,19 @@ final class PollenScene {
         }
     }
 
-    private static Pose3d collect(MotionVector robot, Pose3d start, double p, int slot) {
-        if (p < .28) return interpolate(start, path(robot, 4), p/.28);
-        return path(robot, 4 - (4-slot)*(p-.28)/.72);
+    // Use the same advancing centre for contact with a following ball and for the display.
+    static double[] entering(double[] p, PollenFlow flow) {
+        if (flow.pickupProgress() <= 0 || flow.count >= PollenFlow.CAPACITY) return p;
+        Pose3d local = collect(new MotionVector(0,0,0), at(p[0],p[1],p[2]), flow.pickupProgress(), flow);
+        return new double[]{local.getX(), local.getY(), local.getZ(), 0, 0, 0};
+    }
+
+    private static Pose3d collect(MotionVector robot, Pose3d start, double p, PollenFlow flow) {
+        double distance = p*p*(3-2*p);
+        if (distance < .28) return interpolate(start, path(robot, 4), distance/.28);
+        // Track the moving tail of the queue across a simultaneous shot.
+        double slot = Math.max(0, flow.count - flow.feedProgress());
+        return path(robot, 4 - (4-slot)*(distance-.28)/.72);
     }
 
     // Keep the native field's Nectar visible. Hive tipping is still a scenario input.

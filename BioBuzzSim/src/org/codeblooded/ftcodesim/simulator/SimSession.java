@@ -1,18 +1,21 @@
 package org.codeblooded.ftcodesim.simulator;
 
+import biobuzz.station.StationMode;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import java.util.ArrayList;
+import java.util.List;
 
-/** Only this adapter needs package access to FTCodeSim 0.3.1's live OpMode. */
+/** The only adapter needing package access to FTCodeSim 0.3.1's annotation registry. */
 public final class SimSession {
     private SimSession() {}
 
-    public static OpMode current(FTCodeSim sim) {
-        OpModeLifecycle lifecycle = sim.opModeLifecycle;
-        return lifecycle == null ? null : lifecycle.opMode;
-    }
-
-    public static void stop(FTCodeSim sim) {
-        OpModeLifecycle lifecycle = sim.opModeLifecycle;
-        if (lifecycle != null) lifecycle.isStopped = true;
+    public static List<StationMode> modes() {
+        OpModeRegister registry = new OpModeRegister();
+        List<StationMode> modes = new ArrayList<>();
+        for (Class<? extends OpMode> type : registry.opmodes) {
+            modes.add(new StationMode(type, registry.toPacket(type)));
+        }
+        modes.sort(StationMode.ORDER);
+        return modes;
     }
 }

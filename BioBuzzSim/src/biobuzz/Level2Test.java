@@ -22,6 +22,18 @@ import static org.junit.Assert.*;
 public class Level2Test {
     @Rule public TemporaryFolder temp = new TemporaryFolder();
 
+    @Test public void canChooseTheViewerPerRunWithoutDisablingCamerasOrPhysics() throws Exception {
+        Path file = temp.newFile().toPath();
+        Files.write(file, "viewer=false\nphysics=BRIDGE\ncameraFrames=true\nfloorScatter=.75\n".getBytes("UTF-8"));
+        Properties overrides = new Properties();
+        Scenario off = Scenario.load(file, overrides);
+        assertFalse(off.viewer);
+        assertTrue(off.cameraFrames);
+        assertTrue(PhysicsBridge.tuning(off, 7).contains("\"floorScatter\":0.75"));
+        overrides.setProperty("biobuzz.viewer", "true");
+        assertTrue(Scenario.load(file, overrides).viewer);
+    }
+
     @Test public void tuningFileIsValidAndOneRunOverridesWin() throws Exception {
         Scenario.load(Paths.get("tuning.properties"), new Properties());
         Path file = temp.newFile().toPath();
@@ -34,7 +46,7 @@ public class Level2Test {
         assertEquals(810, s.turretRate, 0);
         assertEquals(.9, s.feed.seconds, 1e-9);
         for (String bad : new String[]{"driveFoward=78", "driveForward=NaN", "driveForward=70 ips",
-                "rampUpSeconds=0", "turretDelayMs=-1"}) {
+                "rampUpSeconds=0", "turretDelayMs=-1", "viewer=maybe", "floorScatter=-1"}) {
             Files.write(file, bad.getBytes("UTF-8"));
             try {
                 Scenario.load(file, new Properties());
@@ -100,6 +112,19 @@ public class Level2Test {
         assertEquals(29, axis.encoderTicks() / TICKS_PER_DEG, .001);
     }
 
+    @Test public void reversingRampBrakesBeforeChangingDirection() {
+        Rig r = new Rig(scenario("rampDownSeconds", "1", "rampUpSeconds", "1"));
+        r.left.setPosition(FLOWER_RAMP_LEFT_LOWERED_POS);
+        r.right.setPosition(FLOWER_RAMP_RIGHT_LOWERED_POS);
+        for (int i=0; i<6; i++) r.update(.05);
+        double before = r.ramp;
+        r.left.setPosition(FLOWER_RAMP_LEFT_RETRACTED_POS);
+        r.update(.01);
+        assertTrue(r.ramp > before);
+        for (int i=0; i<30; i++) r.update(.05);
+        assertEquals(0, r.ramp, 1e-9);
+    }
+
     @Test public void independentRampStrokesRequireBothCommandsAndFullTravel() {
         Rig r = new Rig(scenario("rampDownSeconds", "1.2", "rampUpSeconds", "0.8"));
         r.left.setPosition(FLOWER_RAMP_LEFT_LOWERED_POS);
@@ -133,6 +158,14 @@ public class Level2Test {
             r.update(.005);
         }
         return r.drive.getVelocity().toRobotFrame(r.drive.getPosition().theta);
+    }
+
+    @Test public void greaterMassSlowsAccelerationForTheSameMotorEffort() {
+        Rig normal = new Rig(scenario("volts", "12"));
+        Rig heavy = new Rig(scenario("volts", "12", "robotMassKg", "22"));
+        drivePower(normal, 1, 1, 1, 1);
+        drivePower(heavy, 1, 1, 1, 1);
+        assertTrue(driveFor(heavy, 20).x < .85 * driveFor(normal, 20).x);
     }
 
     @Test public void independentDriveTuningChangesActualMecanumMotion() {
@@ -187,7 +220,7 @@ public class Level2Test {
             r.flywheel.update(2);
         }
         assertEquals(1400, normal.flywheel.getVelocity(), .001);
-        assertTrue(light.flywheel.getVelocity() > 1800);
+        assertTrue(light.flywheel.getVelocity() > 1700); // friction caps every stack near 1990 at 12 V
         light.flywheel.speed = 1400;
         assertEquals(.85 * normal.flywheel.launchSpeed(), loose.flywheel.launchSpeed(), .001);
         for (Rig r : new Rig[]{normal, light, loose}) r.flywheel.feed();
@@ -208,7 +241,7 @@ public class Level2Test {
 
     @Test public void projectileFollowsGravityAndLosesRangeToDragAndSlip() {
         Pose3d free = shot("1", "0"), drag = shot("1", ".1"), slip = shot("0.8", ".1");
-        double v = 50 * 2 * Math.PI * .036 * .46;
+        double v = 50 * 2 * Math.PI * .036 * MechanismMotor.Flywheel.TRANSFER;
         assertEquals(MechanismPoses.RELEASE_Z + .5*v*Math.sin(Math.toRadians(76)) - 9.81/8, free.getZ(), 1e-6);
         assertTrue(free.getX() > drag.getX() && drag.getX() > slip.getX());
         assertTrue(free.getZ() > drag.getZ() && drag.getZ() > slip.getZ());

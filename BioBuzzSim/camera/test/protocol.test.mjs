@@ -78,7 +78,7 @@ test('bad requests get an error and the helper keeps running', async (t) => {
   const helper = start(t);
   assert.match((await helper.ask(FRAME)).error, /init first/);
   await helper.ask(INIT);
-  const bad = ['{nope', '[]', 'null', {op: 'dance'}, {...FRAME, camera: 'nobody'}, {...FRAME, camera: '__proto__'}, {...FRAME, t: 'now'},
+  const bad = [{...FRAME, lamp:'__proto__'}, {...FRAME, lamp:5}, '{nope', '[]', 'null', {op: 'dance'}, {...FRAME, camera: 'nobody'}, {...FRAME, camera: '__proto__'}, {...FRAME, t: 'now'},
     {...FRAME, robot: {x: 0, y: 0}}, {...FRAME, pollen: [[1, 2]]}, {...FRAME, pollen: 'many'}, {...FRAME, hives: {red: {angle: 0}}},
     {...FRAME, tags: [{id: 9999, c: [0, 0, 0], n: [1, 0, 0], u: [0, 0, 1], size: 1}]},
     {...FRAME, tags: [{id: 30, c: [0, 0, 0], n: [0, 0, 0], u: [0, 0, 1], size: 1}]},
@@ -142,4 +142,22 @@ test('a taken port costs only the live view', async (t) => {
   assert.equal((await helper.ask({...INIT, mjpegPort: port})).ok, true);
   assert.equal((await helper.ask(FRAME)).ok, true);
   assert.match(helper.errors(), /no live view/);
+});
+
+
+test('frame lamp affects the snapshot and follows the chassis separately from the lens', async (t) => {
+  const helper=start(t);
+  await helper.ask(INIT);
+  const picture=async (lamp,heading)=>{
+    // An airborne pollen in the upward-looking lens. The perimeter is below its view.
+    const request={...FRAME, robot:{x:1.4,y:-.76,heading:0}, chassis:[1.4,-.76,heading],
+      pollen:[[1.69,-.76,.38]], lamp};
+    assert.equal((await helper.ask(request)).ok,true);
+    await helper.ask({op:'snapshot',camera:'limelight',file:'lamp.png'});
+    return readFileSync(path.join(helper.cwd,'lamp.png'));
+  };
+  const original=await picture(undefined,0), active=await picture('BLUE',0);
+  assert.ok(!active.equals(original));
+  assert.ok(!active.equals(await picture('BLUE',Math.PI)));
+  assert.ok(original.equals(await picture('OFF',0)));
 });

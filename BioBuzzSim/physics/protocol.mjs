@@ -1,7 +1,7 @@
 // JSON-lines protocol: one request line in, exactly one reply object out. Validates at the boundary.
 // Unknown keys are ignored in both directions.
 
-import {MAX_DT, MOUTH_DEFAULTS, ROBOT_DEFAULTS} from './constants.mjs';
+import {MAX_DT, MOUTH_DEFAULTS, ROBOT_DEFAULTS, TUNING_DEFAULTS} from './constants.mjs';
 import {MAX_PRELOAD} from './pieces.mjs';
 
 class ProtocolError extends Error {}
@@ -35,6 +35,18 @@ function robotConfig(raw) {
   return out;
 }
 
+/** Optional physics settings. @param {unknown} raw */
+function tuningConfig(raw) {
+  const t = obj(raw, 'tuning'), out = {};
+  const limits = {floorBounce: [0, .9], floorScatter: [0, 2], rollDecel: [0, 5], wallSpring: [0, 20000], frameSpring: [0, 30000], flowerSpring: [0, 2500], chassisRestitution: [0, .75], hiveStuckPercent: [0, 100], hiveExtraTorqueNm: [0, 1], hiveImpactScale: [0, 2], intakeRow: [0, 4], seed: [0, 2 ** 31]};
+  for (const [k, [lo, hi]] of Object.entries(limits)) {
+    out[k] = num(t[k], `tuning.${k}`, TUNING_DEFAULTS[k]);
+    if (out[k] < lo || out[k] > hi) throw new ProtocolError(`tuning.${k} must be in [${lo}, ${hi}]`);
+  }
+  if (!Number.isInteger(out.intakeRow)) throw new ProtocolError('tuning.intakeRow must be a whole number');
+  return out;
+}
+
 /** @param {unknown} raw @param {string} name */
 function releases(raw, name) {
   if (raw === undefined || raw === null) return [];
@@ -43,6 +55,13 @@ function releases(raw, name) {
     const r = obj(e, `${name}[${i}]`);
     const out = {};
     for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz']) out[k] = num(r[k], `${name}[${i}].${k}`);
+    out.wx = num(r.wx, 'wx', 0);
+    out.wy = num(r.wy, 'wy', 0);
+    if (Math.hypot(out.wx, out.wy) > 900) throw new ProtocolError('excessive spin');
+    if (r.dragPerMeter !== undefined) {
+      out.dragPerMeter = num(r.dragPerMeter, 'dragPerMeter');
+      if (out.dragPerMeter < 0 || out.dragPerMeter > 1) throw new ProtocolError('dragPerMeter must be in [0, 1]');
+    }
     if (Math.abs(out.x) > 3 || Math.abs(out.y) > 3 || out.z < 0 || out.z > 3) throw new ProtocolError(`${name}[${i}] outside the field`);
     if (Math.hypot(out.vx, out.vy, out.vz) > 30) throw new ProtocolError(`${name}[${i}] faster than 30 m/s`);
     return out;
@@ -61,6 +80,8 @@ export function parseStep(req) {
     halfWidth: num(m.halfWidth, 'mouth.halfWidth', MOUTH_DEFAULTS.halfWidth),
   };
   if (m.halfDepth !== undefined) mouth.halfDepth = num(m.halfDepth, 'mouth.halfDepth');
+  const gripSeconds = num(it.gripSeconds, 'gripSeconds', 0);
+  if (gripSeconds < 0 || gripSeconds > .5) throw new ProtocolError('gripSeconds must be in [0, .5]');
   if (it.ramp !== undefined && typeof it.ramp !== 'boolean') throw new ProtocolError('intake.ramp must be a boolean');
   let place = null;
   if (req.place !== undefined && req.place !== null) {
@@ -68,9 +89,9 @@ export function parseStep(req) {
     place = {x: num(p.x, 'place.x'), y: num(p.y, 'place.y'), heading: num(p.heading, 'place.heading')};
   }
   return {
-    dt,
+    dt, rotations: req.rotations === true,
     drive: {vx: num(d.vx, 'drive.vx', 0), vy: num(d.vy, 'drive.vy', 0), omega: num(d.omega, 'drive.omega', 0)},
-    intake: {power: num(it.power, 'intake.power', 0), room: num(it.room, 'intake.room', 0), mouth, ramp: it.ramp === true},
+    intake: {power: num(it.power, 'intake.power', 0), room: num(it.room, 'intake.room', 0), mouth, gripSeconds, ramp: it.ramp === true},
     launches: releases(req.launches, 'launches'), ejects: releases(req.ejects, 'ejects'), place,
   };
 }
@@ -99,7 +120,7 @@ export function handleLine(sim, line) {
         if (!Number.isInteger(preload) || preload < 0 || preload > MAX_PRELOAD) {
           throw new ProtocolError(`preload must be an integer 0..${MAX_PRELOAD}`);
         }
-        return {reply: sim.init(robotConfig(req.robot), pieces, preload), quit: false};
+        return {reply: sim.init(robotConfig(req.robot), pieces, preload, tuningConfig(req.tuning)), quit: false};
       }
       case 'step':
         if (!sim.ctx) throw new ProtocolError('step before init');

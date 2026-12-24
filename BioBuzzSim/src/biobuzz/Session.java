@@ -24,12 +24,17 @@ final class Session {
         rig.signals.observe(mode);
         if (!auto && fromAuto != null) {
             rig.flow = new PollenFlow(rig.scenario, fromAuto.field, fromAuto.count);
+            if (fromAuto.jammed) {
+                rig.flow.jam();
+                rig.intake.blocked = true;
+            }
         } else {
             int preload = rig.scenario.preload;
             rig.flow = new PollenFlow(rig.scenario, new PollenField(rig.scenario.supply),
                     preload >= 0 ? preload : auto ? 4 : 0);
             if (rig.physics != null) rig.physics.newMatch();
         }
+        if (rig.physics != null) rig.physics.score.begin(auto, rig.signals.alliance, !auto && fromAuto != null);
         fromAuto = auto ? rig.flow : null;
 
         // FTC's requestOpModeStop delegates to a service normally supplied by the Control Hub.

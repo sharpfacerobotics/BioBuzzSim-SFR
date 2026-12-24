@@ -14,6 +14,7 @@ import java.util.List;
 final class Signals {
     private static final Pose3d[] BLUE_NECTAR = PollenScene.nectar(true);
     private static final Pose3d[] RED_NECTAR = PollenScene.nectar(false);
+    RobotConfig.AllianceColor alliance;
     Storage storage;
     Turret turret;
     PollenLauncher launcher;
@@ -21,6 +22,7 @@ final class Signals {
     double lastExitError, lastExitSpeed;
 
     void clear() {
+        alliance = null;
         storage = null;
         turret = null;
         launcher = null;
@@ -30,7 +32,7 @@ final class Signals {
 
     // Sample the last controller decision before applying any simulated velocity drop.
     void onExit(Rig rig) {
-        lastExitSpeed = rig.flywheel.launchSpeed();
+        lastExitSpeed = rig.flywheel.launchSpeed() * rig.flow.shots.speedScale;
         if (turret != null) {
             lastExitError = physicalError(rig);
             if (!turret.goodTurretConfig()) exitsBeforeAim++;
@@ -55,9 +57,10 @@ final class Signals {
             for (Field field : c.getDeclaredFields()) {
                 Class<?> type = field.getType();
                 if (Modifier.isStatic(field.getModifiers()) ||
-                        (type != Storage.class && type != Turret.class && type != PollenLauncher.class)) continue;
+                        (type != RobotConfig.AllianceColor.class && type != Storage.class && type != Turret.class && type != PollenLauncher.class)) continue;
                 try {
                     field.setAccessible(true);
+                    if (type == RobotConfig.AllianceColor.class) alliance = (RobotConfig.AllianceColor) field.get(mode);
                     if (type == Storage.class) storage = (Storage) field.get(mode);
                     if (type == Turret.class) turret = (Turret) field.get(mode);
                     if (type == PollenLauncher.class) launcher = (PollenLauncher) field.get(mode);
@@ -68,9 +71,21 @@ final class Signals {
         }
     }
 
+    // Keep the two hinge readouts and the inverse chassis transform in the same sample.
+    void logComponents(Rig r) {
+        Logger.recordOutput("BioBuzz/3D/Components", Pose3d.struct, MechanismPoses.sample(r));
+        if (r.physics != null) {
+            out("Physics/hiveFrameImpulseNs", r.physics.frameImpulse);
+            out("Physics/hiveFrameYawDegrees", Math.toDegrees(r.physics.frameYaw));
+            Logger.recordOutput("BioBuzz/Physics/flowerPoses", r.physics.flowers);
+            out("Physics/wallFlexMm", r.physics.maxWallFlexMm);
+            out("Physics/redHiveDegrees", Math.toDegrees(r.physics.redAngle));
+            out("Physics/blueHiveDegrees", Math.toDegrees(r.physics.blueAngle));
+        }
+    }
+
     void log(Rig r) {
         PollenFlow flow = r.flow;
-        Logger.recordOutput("BioBuzz/3D/Components", Pose3d.struct, MechanismPoses.sample(r));
         if (r.physics == null) {
             Logger.recordOutput("BioBuzz/3D/Pollen", Pose3d.struct, flow.field.scene.pollen(r));
             Logger.recordOutput("BioBuzz/3D/BlueNectar", Pose3d.struct, BLUE_NECTAR);
@@ -82,6 +97,7 @@ final class Signals {
         Logger.recordOutput("BioBuzz/Scenario/beams", r.scenario.beams.name());
         Logger.recordOutput("BioBuzz/Scenario/supply", r.scenario.supply.name());
         Logger.recordOutput("BioBuzz/Scenario/physics", r.scenario.physics.name());
+        out("Scenario/intakeGripMs", r.scenario.intakeGripMs);
         out("Scenario/pickupSeconds", r.scenario.pickupSeconds);
         out("Scenario/practiceBurst", r.scenario.feed.burst);
         out("Scenario/feedSeconds", r.scenario.feed.seconds);
@@ -90,6 +106,24 @@ final class Signals {
         out("Scenario/turretDelayMs", r.scenario.turretDelayMs);
         out("Scenario/turretResponseMs", r.scenario.turretResponseMs);
         out("Scenario/turretDeadband", r.scenario.turretDeadband);
+        out("Scenario/turretStatic", r.scenario.turretStatic);
+        out("Scenario/flywheelHoldPower", r.scenario.flywheelHoldPower);
+        out("Scenario/stationRefreshMs", r.scenario.stationRefreshMs);
+        out("Scenario/flywheelStepTicksPerSec", r.scenario.flywheelStepTicksPerSec);
+        out("Scenario/funnelFriction", r.scenario.funnelFriction);
+        out("Scenario/floorBounce", r.scenario.floorBounce);
+        out("Scenario/rollDecel", r.scenario.rollDecel);
+        out("Scenario/hiveExtraTorqueNm", r.scenario.hiveExtraTorqueNm);
+        out("Scenario/hiveImpactScale", r.scenario.hiveImpactScale);
+        out("Scenario/funnelNeckMm", r.scenario.funnelNeckMm);
+        out("Scenario/funnelAngleDegrees", r.scenario.funnelAngleDegrees);
+        out("Scenario/mouthExposureMm", r.scenario.mouthExposureMm);
+        out("Scenario/wallSpring", r.scenario.wallSpring);
+        out("Scenario/frameSpring", r.scenario.frameSpring);
+        out("Scenario/flowerSpring", r.scenario.flowerSpring);
+        out("Scenario/chassisRestitution", r.scenario.chassisRestitution);
+        out("Scenario/robotMassKg", r.scenario.robotMassKg);
+        out("Scenario/hiveStuckPercent", r.scenario.hiveStuckPercent);
         out("Scenario/encoderSlipDegrees", r.scenario.encoderSlipDegrees);
         out("Scenario/slipAfterDegrees", r.scenario.slipAfterDegrees);
         out("Scenario/driveForward", r.scenario.driveForward);
@@ -103,6 +137,11 @@ final class Signals {
         out("Scenario/batteryOhms", r.scenario.batteryOhms);
         out("Scenario/rollerResponseMs", r.scenario.rollerResponseMs);
         out("Scenario/discGrams", r.scenario.discGrams);
+        out("Scenario/spinRatio", r.scenario.spinRatio);
+        out("Scenario/shotSeed", flow.shots.seed);
+        out("Scenario/speedSpreadPercent", r.scenario.speedSpreadPercent);
+        out("Scenario/pitchSpreadDegrees", r.scenario.pitchSpreadDegrees);
+        out("Scenario/feedSpreadPercent", r.scenario.feedSpreadPercent);
         out("Scenario/compression", r.scenario.compression);
         out("Scenario/exitAngle", r.scenario.exitAngle);
         out("Scenario/dragPerMeter", r.scenario.dragPerMeter);
@@ -137,8 +176,12 @@ final class Signals {
         out("Drive/forwardInPerSec", speed.x);
         out("Drive/strafeInPerSec", speed.y);
         out("Drive/turnDegPerSec", Math.toDegrees(speed.theta));
+        out("Trigger/lastExitAngleDegrees", flow.shots.elevation);
+        out("Trigger/lastExitSpeedScale", flow.shots.speedScale);
+        out("Trigger/lastFeedDelaySeconds", flow.shots.lastDelay);
         out("Trigger/lastExitMetersPerSec", lastExitSpeed);
-        out("Flywheel/ticksPerSec", r.flywheel.getVelocity());
+        out("Flywheel/ticksPerSec", r.flywheel.speed);
+        out("Flywheel/measuredTicksPerSec", r.flywheel.getVelocity());
         out("Flywheel/power", r.flywheel.getPower());
         double[] v = ShooterConfig.pollenElementVelocity;
         out("Flywheel/lutTicksPerSec", Math.hypot(v[0], v[1]));
@@ -151,6 +194,14 @@ final class Signals {
         out("Intake/rightServo", r.right.getPosition());
         out("Trigger/ticksPerSec", r.trigger.getVelocity());
         out("Storage/physical", flow.count);
+        int waiting = r.physics == null ? 0 : r.physics.mouth.size();
+        out("Storage/withMouth", flow.count + waiting);
+        Logger.recordOutput("BioBuzz/Intake/jammed", flow.jammed);
+        out("Intake/contacts", r.physics == null ? 0 : r.physics.intakeContacts);
+        out("Intake/peakContacts", r.physics == null ? 0 : r.physics.peakContacts);
+        out("Scenario/intakeRow", r.scenario.intakeRow);
+        out("Intake/jams", flow.jams);
+        out("Scenario/jamOnPickup", r.scenario.jamOnPickup);
         if (storage != null) out("Storage/reported", storage.getAmt());
         Logger.recordOutput("BioBuzz/Storage/queueBlocked", flow.queueBlocked());
         Logger.recordOutput("BioBuzz/Storage/exitBlocked", flow.exitBlocked());
@@ -163,14 +214,15 @@ final class Signals {
         out("Battery/estimatedAmps", r.battery.amps);
         out("Battery/volts", r.battery.getVoltage());
         out("Lights/position", r.lightPosition);
+        Logger.recordOutput("BioBuzz/Lights/color", MechanismPoses.color(r.lightPosition).name());
+        Logger.recordOutput("BioBuzz/Drive/wheelRadians", r.drive.wheelAngles.clone());
+        out("Scenario/driveTurnBrake", r.scenario.driveTurnBrake);
         Logger.recordOutput("BioBuzz/Vision/scenario", r.scenario.vision.name());
         Logger.recordOutput("BioBuzz/Field/remaining", flow.field.remaining.clone());
         out("Field/contact", flow.field.contact(r.drive.getPosition(), r.rampDown));
     }
 
     // The helper's free pieces plus the ones inside the funnel, which only the simulator knows about.
-    // HIVE angles are plain signals: the layout's Components are robot children and the HIVE is
-    // part of AdvantageScope's static field model, so it cannot be posed from a log.
     private static void logPhysics(Rig r) {
         PhysicsWorld w = r.physics;
         Pose3d[] carried = PollenScene.carried(r);
@@ -179,17 +231,21 @@ final class Signals {
         Logger.recordOutput("BioBuzz/3D/Pollen", Pose3d.struct, pollen);
         Logger.recordOutput("BioBuzz/3D/BlueNectar", Pose3d.struct, w.blueNectar);
         Logger.recordOutput("BioBuzz/3D/RedNectar", Pose3d.struct, w.redNectar);
+        w.score.log();
         out("Physics/time", w.time);
-        out("Physics/redHiveDegrees", Math.toDegrees(w.redAngle));
-        out("Physics/blueHiveDegrees", Math.toDegrees(w.blueAngle));
         Logger.recordOutput("BioBuzz/Physics/redHiveState", w.redState);
         Logger.recordOutput("BioBuzz/Physics/blueHiveState", w.blueState);
+        Logger.recordOutput("BioBuzz/Physics/redHiveStuck", w.redStuck);
+        Logger.recordOutput("BioBuzz/Physics/blueHiveStuck", w.blueStuck);
+        Logger.recordOutput("BioBuzz/Physics/wheelsSlipping", w.slipping);
+        Logger.recordOutput("BioBuzz/Physics/redHiveMiscalibrated", w.redMiscalibrated);
+        Logger.recordOutput("BioBuzz/Physics/blueHiveMiscalibrated", w.blueMiscalibrated);
         out("Physics/redTips", w.redTips);
         out("Physics/blueTips", w.blueTips);
         Logger.recordOutput("BioBuzz/Physics/contact", w.contact);
         out("Physics/pushNewtons", w.pushNewtons);
         out("Physics/pushAmps", r.drive.pushAmps(w.pushNewtons));
-        out("Physics/mouth", w.mouth);
+        out("Physics/mouth", w.mouth.size());
         List<Integer> ids = r.vision.visibleIds();
         long[] seen = new long[ids.size()];
         for (int i = 0; i < seen.length; i++) seen[i] = ids.get(i);

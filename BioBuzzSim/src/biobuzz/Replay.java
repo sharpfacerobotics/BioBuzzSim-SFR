@@ -22,7 +22,10 @@ public class Replay {
                 .asSubclass(OpMode.class);
         if (!type.isAnnotationPresent(Autonomous.class)) throw new IllegalArgumentException("Expected @Autonomous");
         OpMode op = type.getDeclaredConstructor().newInstance();
-        Rig rig = new Rig(Scenario.load());
+        boolean stream = Boolean.getBoolean("biobuzz.stream");
+        Scenario settings = Scenario.load();
+        if (stream && settings.viewer) LitViewer.launch();
+        Rig rig = new Rig(settings);
         SimTelemetry telemetry = new SimTelemetry();
         op.telemetry = telemetry;
         op.hardwareMap = rig.map;
@@ -33,7 +36,6 @@ public class Replay {
                 + "V_gain" + rig.scenario.turretRate
                 + (rig.scenario.encoderSlipDegrees == 0 ? "" : "_slip" + rig.scenario.encoderSlipDegrees)
                 + "_" + System.currentTimeMillis() + ".rlog";
-        boolean stream = Boolean.getBoolean("biobuzz.stream");
         new SimFtcLogger().start(op, stream ? 5800 : 0, filename, true, "sim-logs");
         if (stream) System.out.println("Live Auto: AdvantageScope > File > Connect to Simulator > RLOG (5800)");
         long epoch = System.nanoTime();
@@ -68,6 +70,11 @@ public class Replay {
             if (rig.signals.turret != null && rig.signals.launcher != null) {
                 System.out.printf("Exits while turret unready %d, flywheel unready %d, ready but off target %d.%n",
                         rig.signals.exitsBeforeAim, rig.signals.exitsBeforeSpeed, rig.signals.exitsReadyButOff);
+            }
+            if (rig.physics != null) {
+                System.out.printf("HIVE tips red %d, blue %d. Projected Auto points red %d, blue %d. Shot seed %d, "
+                        + "Loaded HIVE end-stop detections %d, funnel jams %d.%n", rig.physics.redTips, rig.physics.blueTips, rig.physics.score.red.total(true), rig.physics.score.blue.total(true),
+                        rig.flow.shots.seed, rig.physics.hiveSticks, rig.flow.jams);
             }
             cycle.isStopped = true;
             cycle.wrap(op::stop);

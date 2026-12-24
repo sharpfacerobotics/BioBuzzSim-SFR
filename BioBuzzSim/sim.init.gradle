@@ -1,11 +1,20 @@
 // Applied by BioBuzzSim/run and the BioBuzz IDE configurations only.
 gradle.beforeProject { p ->
     def sim = new File(p.rootDir, 'BioBuzzSim')
+    // Studio's existing BioBuzz Sim run configuration passes -PsimCompetition.
+    // Include all TeamCode packages in the live station, including diagnostics.
+    def station = p.gradle.startParameter.taskNames.contains('biobuzz.Live') ||
+        p.gradle.startParameter.taskRequests.any { it.args.contains('biobuzz.Live') }
     def variant = p.hasProperty('simSnapshot') ? 'committed' :
-        p.hasProperty('simAutoOnly') ? 'auto' : p.hasProperty('simCompetition') ? 'robot' : 'all'
+        p.hasProperty('simAutoOnly') ? 'auto' : p.hasProperty('simCompetition') && !station ? 'robot' : 'all'
     p.layout.buildDirectory.set(new File(sim, "build/${variant}/${p.name}"))
     if (p.path == ':TeamCode') {
         p.pluginManager.withPlugin('com.android.application') {
+            // FTCodeSim 0.3.1 ships an Intel-only macOS controller library.
+            p.configurations.configureEach {
+                exclude group: 'com.github.WilliamAHartman', module: 'Jamepad'
+            }
+            p.dependencies.add('testImplementation', 'com.badlogicgames.jamepad:jamepad:2.30.0.0')
             p.android.sourceSets.test.java.setSrcDirs([new File(sim, 'src')])
             if (p.hasProperty('simSnapshot')) {
                 p.android.sourceSets.main.java.setSrcDirs([new File(sim, "build/competition/${p.simSnapshot}")])
@@ -17,6 +26,19 @@ gradle.beforeProject { p ->
                     }
                 }
             }
+            // The desktop mock uses Swing. Keep the Android stubs on the classpath,
+            // but let the host JDK provide java.desktop for local simulator tests.
+            p.gradle.projectsEvaluated {
+                // Android sets headless=true after initial task configuration.
+                if (station) p.tasks.named('testDebugUnitTest', Test).configure {
+                    systemProperty 'java.awt.headless', 'false'
+                }
+                p.tasks.named('compileDebugUnitTestJavaWithJavac', JavaCompile).configure {
+                    def androidBoot = options.bootstrapClasspath
+                    if (androidBoot != null) classpath = classpath.plus(androidBoot)
+                    options.bootstrapClasspath = null
+                }
+            }
             p.tasks.withType(Test).configureEach {
                 workingDir sim
                 outputs.upToDateWhen { false }
@@ -26,6 +48,12 @@ gradle.beforeProject { p ->
                     showStandardStreams = p.hasProperty('simStreams')
                 }
                 systemProperties System.properties.findAll { k, v -> k.startsWith('biobuzz.') }
+                // The IDE runs Gradle directly, often with a shorter PATH than Terminal.
+                def localNode = new File(sim, '.tools/node/bin/node')
+                if (localNode.canExecute() && !System.getProperty('biobuzz.node')) {
+                    systemProperty 'biobuzz.node', localNode.absolutePath
+                }
+                systemProperty 'biobuzz.full', variant == 'all'
                 systemProperty 'biobuzz.autoOnly', p.hasProperty('simAutoOnly')
                 systemProperty 'biobuzz.revision', p.findProperty('simSnapshot') ?: 'working-tree'
             }

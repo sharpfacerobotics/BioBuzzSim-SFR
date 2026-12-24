@@ -22,12 +22,21 @@ final class Drive extends SimulatedMecanum {
     boolean bridged;
     private MotionVector free = new MotionVector(0, 0, 0);
     private boolean touching;
+    private final double turnBrake;
+    private final SimMecanumConfig calibration;
+    final double[] wheelAngles = new double[4];
 
-    Drive(Scenario scenario) { super(settings(scenario)); }
+    Drive(Scenario scenario) { this(settings(scenario), scenario.driveTurnBrake); }
+
+    private Drive(SimMecanumConfig calibration, double turnBrake) {
+        super(calibration);
+        this.calibration = calibration;
+        this.turnBrake = turnBrake;
+    }
 
     @Override public void update(double dt) {
         if (!bridged) {
-            super.update(dt);
+            integrate(dt);
             return;
         }
         MotionVector actual = velocity, pose = position;
@@ -35,12 +44,40 @@ final class Drive extends SimulatedMecanum {
         // The dynamics depend only on velocity and heading. Integrate from the field centre so
         // FTCodeSim's own (smaller, 141.5 in) boundary never clips the command: the helper owns walls.
         position = new MotionVector(141.5 / 2, 141.5 / 2, pose.theta);
-        super.update(dt);
+        integrate(dt);
         free = velocity;
         // Undo FTCodeSim's own integration. Rig.update applies the helper's pose in this same tick,
         // before the Pinpoint reads it. Wheel encoders keep the free speed: wheels slip on the tiles.
         position = pose;
         velocity = actual;
+    }
+
+    private void integrate(double dt) {
+        double before = velocity.theta;
+        super.update(dt);
+        if (!(dt > 0) || !Double.isFinite(dt)) return;
+        // Mecanum yaw component. Dampen only excess spin when motor effort eases or reverses.
+        // Never read a Pedro goal, snap to a heading or change the translation calibration.
+        double effort = (-motors[0].getPower() + motors[1].getPower()
+                - motors[2].getPower() + motors[3].getPower()) / 4;
+        double spin = velocity.theta;
+        double wanted = effort * calibration.maxAngularVelocity * hardwareMap.getVoltage() / calibration.nominalVoltage;
+        double allowed = Math.max(0, Math.signum(spin) * wanted);
+        double delta = 0;
+        if (turnBrake > 0 && spin * before > 0 && Math.abs(spin) > allowed) {
+            delta = Math.copySign((Math.abs(spin) - allowed) * -Math.expm1(-turnBrake * dt), -spin);
+        }
+        velocity.theta += delta;
+        position.theta += delta * dt;
+        for (int i = 0; i < 4; i++) {
+            // Same wheelbase/track lever arm as SimulatedMecanum. Keep the encoder and
+            // CAD phases on the wheel side of the contact model so a stalled robot can slip.
+            double arm = (calibration.trackWidth + calibration.wheelbase) / 2;
+            double omega = motorAngularVelocities[i] + (i % 2 == 0 ? -1 : 1) * delta * arm / calibration.wheelRadius;
+            motorAngularVelocities[i] = omega;
+            motors[i].setVelocity(omega);
+            wheelAngles[i] = Math.IEEEremainder(wheelAngles[i] + omega * dt, 2 * Math.PI);
+        }
     }
 
     /** Commanded field velocity, Pedro inches/s and rad/s. */
@@ -62,6 +99,7 @@ final class Drive extends SimulatedMecanum {
         super.reset();
         free = new MotionVector(0, 0, 0);
         touching = false;
+        java.util.Arrays.fill(wheelAngles, 0);
     }
 
     private static SimMecanumConfig settings(Scenario s) {
@@ -85,9 +123,10 @@ final class Drive extends SimulatedMecanum {
         c.staticVelocityRegion = 1;
         c.staticFriction = .5;
         c.nominalVoltage = 12;
-        c.maxAcceleration = s.driveAccel;
+        double massScale = 14.5 / s.robotMassKg;
+        c.maxAcceleration = s.driveAccel * massScale;
         c.turnNaturalDeceleration = 2.5;
-        c.maxTurnAccel = Math.toRadians(s.driveTurnAccel);
+        c.maxTurnAccel = Math.toRadians(s.driveTurnAccel) * massScale;
         c.maxAngularVelocity = Math.toRadians(s.driveTurn);
         c.field = SeasonField.BIOBUZZ;
         c.robotGeometry = new RobotGeometry(16, 16, 0, -2);

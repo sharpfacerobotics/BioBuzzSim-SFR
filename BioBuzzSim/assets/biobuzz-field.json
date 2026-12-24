@@ -1,0 +1,48 @@
+{
+  "sources": [
+    {
+      "type": "robot",
+      "logKey": "RealOutputs/Mecanum/position ftc coords (m)",
+      "logType": "Pose2d",
+      "visible": true,
+      "options": {
+        "model": "SFR BioBuzz Sim"
+      }
+    },
+    {
+      "type": "component",
+      "logKey": "RealOutputs/BioBuzz/3D/Components",
+      "logType": "Pose3d[]",
+      "visible": true,
+      "options": {}
+    },
+    {
+      "type": "gamePiece",
+      "logKey": "RealOutputs/BioBuzz/3D/Pollen",
+      "logType": "Pose3d[]",
+      "visible": true,
+      "options": {
+        "variant": "Pollen"
+      }
+    },
+    {
+      "type": "gamePiece",
+      "logKey": "RealOutputs/BioBuzz/3D/BlueNectar",
+      "logType": "Pose3d[]",
+      "visible": true,
+      "options": {
+        "variant": "Nectar (Blue)"
+      }
+    },
+    {
+      "type": "gamePiece",
+      "logKey": "RealOutputs/BioBuzz/3D/RedNectar",
+      "logType": "Pose3d[]",
+      "visible": true,
+      "options": {
+        "variant": "Nectar (Red)"
+      }
+    }
+  ],
+  "game": "FTC:2026-2027 Field"
+}

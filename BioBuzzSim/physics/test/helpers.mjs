@@ -26,19 +26,21 @@ export function run(sim, n, req = {}) {
 }
 
 /**
- * Lay pieces on the floor of the resting HIVE's upward CELL (CELL A), against the back wall: a row across
+ * Lay pieces on the floor of the upward CELL at either stop, against the back wall: a row across
  * the CELL from the side wall nearest the alliance, then further rows outward. Spawned 3 mm above the floor.
  * @param {Simulation} sim @param {'red'|'blue'} color @param {number} nectar @param {number} pollen
  */
 export function loadCell(sim, color, nectar, pollen) {
-  const cell = cellFrames(color).A;
+  const tipped = sim.ctx.hives.find(h => h.alliance === color).state === 'tipped';
+  const angle = tipped ? HIVE.alternate[color] : 0;
+  const cell = cellFrames(color)[tipped ? 'B' : 'A'];
   const kinds = [...Array(nectar).fill(color === 'red' ? 'redNectar' : 'blueNectar'), ...Array(pollen).fill('pollen')];
   let y = -CELL_HALF_WIDTH + 0.002, s = HIVE.wall + 0.002, rowDepth = 0;
   for (const kind of kinds) {
     const r = kind === 'pollen' ? POLLEN_RADIUS : NECTAR_RADIUS;
     if (y + 2 * r > CELL_HALF_WIDTH) { s += rowDepth + 0.002; y = -CELL_HALF_WIDTH + 0.002; rowDepth = 0; }
     rowDepth = Math.max(rowDepth, 2 * r);
-    spawnPiece(sim.ctx, kind, cellToField(color, 0, cell, {x: s + r, y: y + r, z: r + 0.003}));
+    spawnPiece(sim.ctx, kind, cellToField(color, angle, cell, {x: s + r, y: y + r, z: r + 0.003}));
     y += 2 * r + 0.002;
   }
 }

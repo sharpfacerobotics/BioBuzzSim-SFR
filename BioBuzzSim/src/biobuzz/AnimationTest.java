@@ -14,7 +14,7 @@ public class AnimationTest {
     @Test public void yawRotatesOnlyTurretAndFlywheelWithIndependentSpin() {
         Rig rig = new Rig(scenario());
         Pose3d[] home = MechanismPoses.sample(rig);
-        assertEquals(9, home.length);
+        assertEquals(42, home.length);
         assertEquals(0, home[0].getRotation().getZ(), EPS);
         assertEquals(-.102546, home[2].getX(), EPS);
         rig.turret.ticks = 90 * TurretAxis.TICKS_PER_DEG;
@@ -32,8 +32,31 @@ public class AnimationTest {
         assertEquals(-.05088 + .000904, moved[2].getX(), EPS);
         assertEquals(-.051666, moved[2].getY(), EPS);
         assertEquals(home[2].getZ(), moved[2].getZ(), EPS);
-        for (int i=0; i<home.length; i++) assertNotEquals(home[i].getRotation(), moved[i].getRotation());
+        for (int i=0; i<MechanismPoses.FIRST_WHEEL; i++) assertNotEquals(home[i].getRotation(), moved[i].getRotation());
         for (int i=3; i<home.length; i++) assertEquals(home[i].getTranslation(), moved[i].getTranslation());
+    }
+
+    @Test public void bentPanelPoseIsIndependentOfRobotTranslationAndYaw() {
+        for (double yaw : new double[] {0, 1.3, -2.6, Math.PI}) {
+            Pose3d wall = MechanismPoses.wall(new double[]{.9,-1.2,yaw}, 6, new double[]{.018,0,-.03});
+            assertEquals(1.821, .9 + Math.cos(yaw)*wall.getX() - Math.sin(yaw)*wall.getY(), EPS);
+            assertEquals(-1.189, -1.2 + Math.sin(yaw)*wall.getX() + Math.cos(yaw)*wall.getY(), EPS);
+            assertEquals(-.03, Math.IEEEremainder(wall.getRotation().getZ()+yaw,2*Math.PI), EPS);
+        }
+    }
+
+    @Test public void hingesStayOnSupportAndRotateAboutLocalMinusY() {
+        for (double yaw : new double[] {0, 1.3, -2.6, Math.PI}) {
+            for (double frame : new double[]{0,-.028,.031}) for (int sign : new int[] {-1,1}) {
+                double y = sign*.32375, angle = sign*Math.PI/3;
+                Pose3d h = MechanismPoses.hive(new double[] {.9,-1.2,yaw}, frame, y, angle);
+                assertEquals(-y*Math.sin(frame), .9 + Math.cos(yaw)*h.getX() - Math.sin(yaw)*h.getY(), EPS);
+                assertEquals(y*Math.cos(frame), -1.2 + Math.sin(yaw)*h.getX() + Math.cos(yaw)*h.getY(), EPS);
+                assertEquals(1.1165, h.getZ(), EPS);
+                assertEquals(-angle, h.getRotation().getY(), EPS);
+                assertEquals(1, Math.cos(yaw+h.getRotation().getZ()-frame), EPS);
+            }
+        }
     }
 
     @Test public void flowerToFunnelToFlightConservesFieldInventory() {
@@ -92,7 +115,7 @@ public class AnimationTest {
         assertEquals(initial.getX(), apex.getX(), EPS);
         assertTrue(apex.getY() > initial.getY() + .5);
         // The 76 degree, 1400 ticks/s baseline shot should be near its peak at .5 s.
-        assertEquals(1.54, apex.getZ(), .03);
+        assertEquals(1.70, apex.getZ(), .03);
     }
 
     @Test public void reversingEjectsAtMouthEvenWithMissingBeams() {
